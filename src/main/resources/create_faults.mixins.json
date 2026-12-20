@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.createfaults.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PurityDropsMixin", "PurityPlacementMixin", "PurityContraptionMixin", "compat.SablePurityMixin", "compat.SablePurityStorageMixin",
+    "MechanicalCrafterPrecisionMixin", "PressPrecisionMixin", "BasinOperatorPrecisionMixin", "SpoutPrecisionMixin", "SawPrecisionMixin",
+    "PressClockMixin", "DeployerClockMixin", "MixerClockMixin",
+    "MachineItemStackMixin", "CraftingRecipeWearMixin", "SingleInputRecipeWearMixin", "SmithingRecipeWearMixin", "CraftingMenuWearMixin", "CrafterWearMixin", "RecipeGridWearMixin",
+    "ProcessingRecipeWearMixin", "RecipeApplierWearMixin", "DeployerCraftWearMixin", "BasinCraftWearMixin", "FillingCraftWearMixin", "MillstoneCraftWearMixin", "CrushingCraftWearMixin",
+    "SmartBlockEntityMixin", "KineticBlockEntityMixin", "BlockDropsMixin", "BeltConnectorItemMixin", "BeltBlockMixin", "BeltSlicerMixin", "ContraptionEntityMixin", "ContraptionAccessor", "PloughBlockMixin",
+    "RotationPropagatorMixin", "GeneratingKineticBlockEntityMixin", "PoweredShaftBlockEntityMixin",
+    "SpoutBlockEntityMixin", "BlazeBurnerBlockEntityMixin", "BoilerHeaterMixin",
+    "ItemDrainBlockEntityMixin", "SteamEngineBlockEntityMixin", "NonKineticGogglesMixin",
+    "compat.GasEmitterMixin", "compat.PropellerMixin",
+    "compat.ExtraKineticsMixin", "compat.ExtraKineticsOwnerMixin", "compat.SableSubLevelAccessor", "compat.SableSubLevelMixin"
+  ],
+  "client": ["client.MotorValueBoxMixin", "client.MotorTextMixin"],
+  "injectors": {"defaultRequire": 1}
+}

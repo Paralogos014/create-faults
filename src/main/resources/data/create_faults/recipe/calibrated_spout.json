@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "BC",
+    " K"
+  ],
+  "key": {
+    "B": {
+      "item": "create_faults:precision_bushing"
+    },
+    "C": {
+      "item": "create:copper_casing"
+    },
+    "K": {
+      "item": "minecraft:dried_kelp"
+    }
+  },
+  "result": {
+    "id": "create:spout",
+    "count": 1
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [{"item": "create:iron_sheet"}],
+  "result": {"id": "create:mechanical_press"}
+}

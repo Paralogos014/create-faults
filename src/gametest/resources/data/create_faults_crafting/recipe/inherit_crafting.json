@@ -1,0 +1,5 @@
+{
+  "type":"minecraft:crafting_shapeless","category":"misc",
+  "ingredients":[{"item":"create:shaft"},{"item":"create:cogwheel"},{"item":"minecraft:paper"}],
+  "result":{"id":"create:mechanical_press","components":{"minecraft:block_entity_data":{"id":"create:mechanical_press","CreateFaultsQuality":{"precision":50,"material":"create_faults_crafting:sample"}}}}
+}

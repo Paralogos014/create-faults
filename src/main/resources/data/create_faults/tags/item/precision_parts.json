@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    "create_faults:bearing_blank",
+    "create_faults:precision_bushing",
+    "create:andesite_alloy",
+    "create:iron_sheet",
+    "create:copper_sheet",
+    "create:golden_sheet",
+    "create:brass_sheet",
+    "create:whisk",
+    "create:precision_mechanism",
+    "create:brass_hand",
+    "create:electron_tube",
+    "create:propeller"
+  ]
+}

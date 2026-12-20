@@ -1,0 +1,33 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="create_faults"
+version="${mod_version}"
+displayName="Create: Faults / 机械动力：故障学"
+description='''Material purity, manufacturing precision, wear, breakdowns and maintenance for Create machinery.'''
+
+[[mixins]]
+config="create_faults.mixins.json"
+
+[[dependencies.create_faults]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.247,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.create_faults]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.create_faults]]
+modId="create"
+type="required"
+versionRange="[6.0.10,6.1.0)"
+ordering="AFTER"
+side="BOTH"

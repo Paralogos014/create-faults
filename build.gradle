@@ -1,0 +1,187 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+
+group = 'dev.createfaults'
+version = mod_version
+base.archivesName = 'create-faults'
+if (providers.gradleProperty('buildOutput').isPresent()) {
+    layout.buildDirectory = file(providers.gradleProperty('buildOutput').get())
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.withSourcesJar()
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.createmod.net' }
+    maven { url = 'https://maven.ithundxr.dev/snapshots' }
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+// Keep test fixtures out of the main output even when switching run profiles without clean.
+sourceSets {
+    balanceStudy {
+        java.setSrcDirs(['src/balancestudy/java'])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath + sourceSets.main.compileClasspath
+    }
+    gameTest {
+        java.setSrcDirs(['src/gametest/java'])
+        resources.setSrcDirs(['src/gametest/resources'])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    aeroTest {
+        java.setSrcDirs(['src/aerotest/java'])
+        compileClasspath += sourceSets.main.output + sourceSets.gameTest.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.gameTest.output + sourceSets.main.runtimeClasspath
+    }
+    clientSmoke {
+        java.setSrcDirs(['src/clientsmoke/java'])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    networkTest {
+        java.setSrcDirs(['src/networktest/java'])
+        resources.setSrcDirs(['src/networktest/resources'])
+        compileClasspath += sourceSets.main.output + sourceSets.gameTest.output + sourceSets.aeroTest.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.gameTest.output + sourceSets.aeroTest.output + sourceSets.main.runtimeClasspath
+    }
+    persistenceTest {
+        java.setSrcDirs(['src/persistencetest/java'])
+        resources.setSrcDirs(['src/persistencetest/resources'])
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+neoForge {
+    version = neo_version
+    runs {
+        client { client(); gameDirectory = file('run-client') }
+        server { server(); gameDirectory = file('run-server'); programArgument '--nogui' }
+        persistenceServer {
+            server()
+            gameDirectory = file(providers.gradleProperty('persistenceDirectory').getOrElse('run-persistence'))
+            programArgument '--nogui'
+            if (providers.gradleProperty('persistenceTests').isPresent()) programArguments.addAll('--mixin', 'create_faults.persistence.mixins.json')
+            systemProperty 'faults.persistencePhase', providers.gradleProperty('persistencePhase').getOrElse('seed')
+            jvmArgument '-Xmx2G'
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file(providers.gradleProperty('gameTestDirectory').getOrElse('run-gametest'))
+            systemProperty 'neoforge.enabledGameTestNamespaces', providers.gradleProperty('gameTestNamespaces').getOrElse('create_faults,create_faults_race,create_faults_crafting')
+        }
+        networkClientOne {
+            client(); gameDirectory = file(providers.gradleProperty('networkDirectory').getOrElse('run-network') + '-one')
+            programArguments.addAll('--username', 'FaultsOne', '--uuid', 'ae4b791c13a74cc9bb86ca2787230101', '--width', '640', '--height', '480')
+            systemProperty 'faults.networkDelay', '0'
+            jvmArgument '-Xmx2G'
+        }
+        networkTestServer {
+            type = 'gameTestServer'
+            gameDirectory = file(providers.gradleProperty('networkDirectory').getOrElse('run-network') + '-server')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'create_faults_network'
+            systemProperty 'faults.soakMinutes', providers.gradleProperty('networkMinutes').getOrElse('0')
+        }
+        networkClientTwo {
+            client(); gameDirectory = file(providers.gradleProperty('networkDirectory').getOrElse('run-network') + '-two')
+            programArguments.addAll('--username', 'FaultsTwo', '--uuid', 'ae4b791c13a74cc9bb86ca2787230102', '--width', '640', '--height', '480')
+            // The harness already waits for a confirmed jam before it starts this client.
+            systemProperty 'faults.networkDelay', '3000'
+            jvmArgument '-Xmx2G'
+        }
+    }
+    mods {
+        create_faults {
+            sourceSet sourceSets.main
+            if (providers.gradleProperty('gameTests').isPresent()) {
+                sourceSet sourceSets.gameTest
+                if (providers.gradleProperty('aeronautics').isPresent()) sourceSet sourceSets.aeroTest
+            }
+            if (providers.gradleProperty('clientSmoke').isPresent()) sourceSet sourceSets.clientSmoke
+            if (providers.gradleProperty('networkTests').isPresent()) sourceSet sourceSets.networkTest
+            if (providers.gradleProperty('persistenceTests').isPresent()) sourceSet sourceSets.persistenceTest
+        }
+    }
+}
+
+dependencies {
+    implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
+    implementation 'net.createmod.ponder:ponder-neoforge:1.0.82+mc1.21.1'
+    compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:1.0.6"
+    runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:1.0.6"
+    implementation 'com.tterrag.registrate:Registrate:MC1.21-1.3.0+67'
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'org.ow2.asm:asm-tree:9.8'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    if (providers.gradleProperty('aeronautics').isPresent()) {
+        runtimeOnly 'maven.modrinth:create-aeronautics:44pLdPGg'
+        runtimeOnly 'maven.modrinth:sable:fg9dTRz9'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    // ModDev loads Minecraft through DevLaunch; bytecode contract tests need it directly.
+    classpath += sourceSets.main.compileClasspath
+}
+tasks.named('processResources', ProcessResources) {
+    inputs.property 'mod_version', mod_version
+    filesMatching('META-INF/neoforge.mods.toml') { expand mod_version: mod_version }
+}
+tasks.register('verifyReleaseJar') {
+    dependsOn tasks.named('jar')
+    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
+    doLast {
+        new java.util.zip.ZipFile(tasks.named('jar').get().archiveFile.get().asFile).withCloseable { archive ->
+            def leaked = archive.stream().filter { entry ->
+                entry.name.startsWith('dev/createfaults/gametest/') ||
+                    entry.name.startsWith('dev/createfaults/smoke/') ||
+                    entry.name.startsWith('dev/createfaults/networktest/') ||
+                    entry.name.startsWith('dev/createfaults/persistencetest/') ||
+                    entry.name.startsWith('dev/createfaults/balancestudy/') ||
+                    entry.name == 'create_faults.persistence.mixins.json' ||
+                    entry.name.startsWith('data/create_faults/structure/') || entry.name.startsWith('data/create_faults_network/') || entry.name.startsWith('data/create_faults_race/') || entry.name.startsWith('data/create_faults_crafting/')
+            }.map { it.name }.toList()
+            if (!leaked.empty) throw new GradleException("Test content in release jar: ${leaked}")
+        }
+    }
+}
+tasks.named('check') { dependsOn tasks.named('verifyReleaseJar') }
+
+// The recovery harness needs several fresh JVMs with identical compiled classes. Export only
+// the DevLaunch arguments, without copying the Gradle process environment into test evidence.
+if (providers.gradleProperty('persistenceTests').isPresent()) {
+    tasks.register('prepareRecoveryTests') {
+        dependsOn 'preparePersistenceServerRun', 'classes', 'persistenceTestClasses'
+        def output = layout.buildDirectory.file('moddev/recovery-runtime.json')
+        doLast {
+            def run = tasks.named('runPersistenceServer').get()
+            def spec = [
+                main: run.mainClass.get(),
+                classpath: run.classpathProvider.asPath,
+                modArguments: run.jvmArgumentProviders.collectMany { it.asArguments().toList() },
+                aeronautics: providers.gradleProperty('aeronautics').isPresent()
+            ]
+            output.get().asFile.setText(groovy.json.JsonOutput.toJson(spec), 'UTF-8')
+        }
+    }
+}
+
+tasks.register('runBalanceStudy', JavaExec) {
+    classpath = sourceSets.balanceStudy.runtimeClasspath
+    mainClass = 'dev.createfaults.balancestudy.BalanceStudy'
+    args file('src/main/resources/data').absolutePath, layout.buildDirectory.dir('balance').get().asFile.absolutePath
+}
+tasks.named('wrapper', Wrapper) { gradleVersion = '9.2.1' }
+
+// Carry the project license with the distributable, including nested components.
+tasks.withType(Jar).configureEach {
+    from(rootProject.file('LICENSE')) { into 'META-INF' }
+}

@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "create_faults:purifier",
+    "create_faults:blender",
+    "create:mechanical_press",
+    "create:mechanical_mixer",
+    "create:mechanical_crafter",
+    "create:millstone",
+    "create:mechanical_saw",
+    "create:deployer",
+    "create:crushing_wheel"
+  ]
+}

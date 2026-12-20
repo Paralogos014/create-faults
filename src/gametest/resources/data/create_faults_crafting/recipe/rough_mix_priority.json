@@ -1,0 +1,5 @@
+{
+  "type": "create:mixing",
+  "ingredients": [{"item":"minecraft:lapis_lazuli"}, {"item":"minecraft:lapis_lazuli"}],
+  "results": [{"id": "minecraft:blue_dye", "count": 2}]
+}

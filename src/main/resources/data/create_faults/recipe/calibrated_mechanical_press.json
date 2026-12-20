@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    " S",
+    "BC",
+    " I"
+  ],
+  "key": {
+    "S": {
+      "item": "create:shaft"
+    },
+    "C": {
+      "item": "create:andesite_casing"
+    },
+    "I": {
+      "tag": "c:storage_blocks/iron"
+    },
+    "B": {
+      "item": "create_faults:precision_bushing"
+    }
+  },
+  "result": {
+    "id": "create:mechanical_press",
+    "count": 1
+  }
+}

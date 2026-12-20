@@ -1,0 +1,38 @@
+{
+  "type": "create:sequenced_assembly",
+  "ingredient": {"item": "minecraft:iron_block"},
+  "transitional_item": {"id": "create_faults:unfinished_machine"},
+  "loops": 1,
+  "sequence": [
+    {
+      "type": "create:pressing",
+      "ingredients": [{"item": "create_faults:unfinished_machine"}],
+      "results": [{"id": "create_faults:unfinished_machine"}]
+    },
+    {
+      "type": "create:deploying",
+      "ingredients": [{"item": "create_faults:unfinished_machine"}, {"item": "create:andesite_casing"}],
+      "results": [{"id": "create_faults:unfinished_machine"}]
+    },
+    {
+      "type": "create:deploying",
+      "ingredients": [{"item": "create_faults:unfinished_machine"}, {"item": "create:precision_mechanism"}],
+      "results": [{"id": "create_faults:unfinished_machine"}]
+    },
+    {
+      "type": "create:pressing",
+      "ingredients": [{"item": "create_faults:unfinished_machine"}],
+      "results": [{"id": "create_faults:unfinished_machine"}]
+    }
+  ],
+  "results": [{
+    "id": "create:mechanical_press",
+    "components": {
+      "minecraft:block_entity_data": {
+        "id": "create:mechanical_press",
+        "CreateFaultsQuality": {"material": "create_faults:iron", "process": "create_faults:precision"}
+      },
+      "minecraft:item_name": "{\"translate\":\"item.create_faults.precision_mechanical_press\"}"
+    }
+  }]
+}

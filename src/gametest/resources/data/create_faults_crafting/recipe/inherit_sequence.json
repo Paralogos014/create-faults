@@ -1,0 +1,10 @@
+{
+  "type":"create:sequenced_assembly","ingredient":{"item":"create:shaft"},
+  "transitional_item":{"id":"create_faults:unfinished_machine"},"loops":1,
+  "sequence":[
+    {"type":"create:pressing","ingredients":[{"item":"create_faults:unfinished_machine"}],"results":[{"id":"create_faults:unfinished_machine"}]},
+    {"type":"create:deploying","ingredients":[{"item":"create_faults:unfinished_machine"},{"item":"create:cogwheel"}],"results":[{"id":"create_faults:unfinished_machine"}]},
+    {"type":"create:pressing","ingredients":[{"item":"create_faults:unfinished_machine"}],"results":[{"id":"create_faults:unfinished_machine"}]}
+  ],
+  "results":[{"id":"create:mechanical_press","components":{"minecraft:block_entity_data":{"id":"create:mechanical_press","CreateFaultsQuality":{"precision":50,"material":"create_faults_crafting:sample"}}}}]
+}

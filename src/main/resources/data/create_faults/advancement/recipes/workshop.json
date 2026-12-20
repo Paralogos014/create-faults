@@ -1,0 +1,31 @@
+{
+  "criteria": {
+    "alloy": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "create:andesite_alloy"
+          }
+        ]
+      }
+    }
+  },
+  "rewards": {
+    "recipes": [
+      "create_faults:workshop_manual",
+      "create_faults:bearing_blank",
+      "create_faults:precision_bushing",
+      "create_faults:purifier",
+      "create_faults:blender",
+      "create_faults:calibrated_mechanical_press",
+      "create_faults:calibrated_mechanical_mixer",
+      "create_faults:calibrated_mechanical_crafter",
+      "create_faults:calibrated_millstone",
+      "create_faults:calibrated_deployer",
+      "create_faults:calibrated_spout",
+      "create_faults:calibrated_mechanical_saw",
+      "create_faults:calibrated_mechanical_drill"
+    ]
+  }
+}

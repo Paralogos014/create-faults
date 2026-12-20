@@ -1,0 +1,5 @@
+{
+  "kind": "machine",
+  "material": "create_faults:iron",
+  "process": "create_faults:standard"
+}
