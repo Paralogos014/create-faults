@@ -4,6 +4,7 @@ import com.simibubi.create.content.kinetics.base.KineticBlock;
 import com.simibubi.create.foundation.block.IBE;
 import dev.createfaults.integration.MachineItems;
 import dev.createfaults.precision.MaterialPurity;
+import dev.createfaults.precision.BlendComposition;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -48,7 +49,8 @@ public final class MaterialStationBlock extends KineticBlock implements IBE<Mate
     @Override protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
             Player player, InteractionHand hand, BlockHitResult hit) {
         // Leave wrenches, offhand placement and unrelated items to their regular Create/vanilla paths.
-        if (!player.mayBuild() || (!stack.isEmpty() && (player.isShiftKeyDown() || !MaterialPurity.supports(stack))))
+        if (!player.mayBuild() || (!stack.isEmpty() && (player.isShiftKeyDown()
+                || !MaterialPurity.supports(stack) && !(blend && BlendComposition.powder(stack)))))
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof MaterialStationEntity station) {
             if (stack.isEmpty() && !player.isShiftKeyDown()) {

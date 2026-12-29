@@ -7,6 +7,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.InputStreamReader;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.net.JarURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -36,7 +38,7 @@ class ModelGeometryTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"block/purifier", "block/blender", "item/bearing_blank", "item/precision_bushing"})
+    @ValueSource(strings = {"block/purifier", "block/blender", "block/sorting_depot"})
     void modelHasValidSurfaces(String name) throws Exception {
         String path = "/assets/create_faults/models/" + name + ".json";
         var stream = getClass().getResourceAsStream(path);
@@ -86,13 +88,54 @@ class ModelGeometryTest {
                 var face = new Face(index, side, negative ? from[axis] : to[axis], from[u], to[u], from[v], to[v]);
                 for (var previous : faces)
                     if (face.overlaps(previous)) conflicts.add(label + " " + side + " overlaps element " + previous.element);
-                if (name.startsWith("block/") && face.overlapsShaftEnd())
+                if (!name.equals("block/sorting_depot") && face.overlapsShaftEnd())
                     conflicts.add(label + " " + side + " overlaps the rotating shaft");
                 faces.add(face);
             }
         }
         assertFalse(faces.isEmpty(), name);
         assertTrue(conflicts.isEmpty(), () -> String.join("\n", conflicts));
+    }
+
+    private BufferedImage texture(String key, int width, int height) throws Exception {
+        try (var stream = getClass().getResourceAsStream("/assets/create_faults/textures/" + key + ".png")) {
+            assertNotNull(stream, key);
+            var image = ImageIO.read(stream);
+            assertNotNull(image, key);
+            assertEquals(width, image.getWidth(), key);
+            assertEquals(height, image.getHeight(), key);
+            return image;
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"bearing_blank", "precision_bushing", "andesite_alloy_powder", "workshop_manual",
+        "diamond_charge", "unfinished_machine", "sample_bag", "reinforced_sample_bag", "product_bag"})
+    void spritesUseDedicatedTexturesAndHardPixelEdges(String id) throws Exception {
+        String path = "/assets/create_faults/models/item/" + id + ".json";
+        try (var stream = getClass().getResourceAsStream(path)) {
+            assertNotNull(stream, id);
+            var root = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            assertEquals("minecraft:item/generated", root.get("parent").getAsString());
+            assertEquals("create_faults:item/" + id, root.getAsJsonObject("textures").get("layer0").getAsString());
+        }
+        var icon = texture("item/" + id, 16, 16);
+        int solid = 0;
+        for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+            int alpha = icon.getRGB(x,y) >>> 24;
+            assertTrue(alpha == 0 || alpha == 255, id);
+            if (alpha == 255) solid++;
+        }
+        assertTrue(solid >= 48 && solid < 240, id);
+    }
+
+    @Test void panelTexturesCoverTheExistingMenusWithoutScaling() throws Exception {
+        texture("gui/blender", 212, 228);
+        texture("gui/purifier", 212, 228);
+        texture("gui/assay", 292, 222);
+        texture("gui/recipes", 302, 220);
+        texture("gui/recipe_preview", 134, 99);
+        texture("gui/keys", 160, 180);
     }
 
     private static float[] coordinates(JsonObject object, String key, int size, String label) {

@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "A",
+    "D",
+    "I"
+  ],
+  "key": {
+    "A": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:gold",
+      "form": "plate"
+    },
+    "D": {
+      "item": "create:depot"
+    },
+    "I": {
+      "item": "create:cogwheel"
+    }
+  },
+  "result": {
+    "id": "create:weighted_ejector",
+    "count": 1
+  }
+}

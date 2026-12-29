@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "A",
+    "R",
+    "A"
+  ],
+  "key": {
+    "A": {
+      "item": "create:andesite_alloy"
+    },
+    "R": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "create:gantry_shaft",
+    "count": 8
+  }
+}

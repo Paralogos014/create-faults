@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " A ",
+    "AIA",
+    " C "
+  ],
+  "key": {
+    "A": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    },
+    "C": {
+      "item": "create:andesite_casing"
+    },
+    "I": {
+      "tag": "c:ingots/iron"
+    }
+  },
+  "result": {
+    "id": "create:mechanical_saw",
+    "count": 1
+  }
+}

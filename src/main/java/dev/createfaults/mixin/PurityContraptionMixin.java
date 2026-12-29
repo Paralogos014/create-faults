@@ -3,7 +3,7 @@ package dev.createfaults.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
-import com.llamalad7.mixinextras.sugar.ref.LocalIntRef;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.simibubi.create.content.contraptions.Contraption;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import dev.createfaults.precision.HarvestPurity;
@@ -33,8 +33,8 @@ public abstract class PurityContraptionMixin {
     @Inject(method = "addBlock", at = @At("RETURN"))
     private void faults$capture(Level level, BlockPos pos, Pair<StructureBlockInfo, BlockEntity> pair, CallbackInfo ci) {
         if (!(level instanceof ServerLevel server)) return;
-        int purity = HarvestPurity.capture(server, pos, pair.getKey().state());
-        if (purity < 0) return;
+        var purity = HarvestPurity.capture(server, pos, pair.getKey().state());
+        if (purity == null) return;
         if (faults$assays == null) faults$assays = new CompoundTag();
         BlockPos local = pos.subtract(((Contraption) (Object) this).anchor);
         HarvestPurity.writeMark(faults$assays, Long.toString(local.asLong()), purity);
@@ -55,8 +55,8 @@ public abstract class PurityContraptionMixin {
     @WrapOperation(method = "addBlocksToWorld", at = @At(value = "INVOKE", ordinal = 0, target =
         "Lcom/simibubi/create/content/contraptions/StructureTransform;apply(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/core/BlockPos;"))
     private BlockPos faults$select(StructureTransform transform, BlockPos local, Operation<BlockPos> original,
-                                  @Share("materialGrade") LocalIntRef grade) {
-        grade.set(-1);
+                                  @Share("materialGrade") LocalRef<HarvestPurity.Mark> grade) {
+        grade.set(null);
         if (faults$assays != null) {
             String key = Long.toString(local.asLong());
             grade.set(HarvestPurity.readMark(faults$assays, key));
@@ -67,9 +67,9 @@ public abstract class PurityContraptionMixin {
     @WrapOperation(method = "addBlocksToWorld", at = @At(value = "INVOKE", target =
         "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
     private boolean faults$restore(Level world, BlockPos pos, BlockState state, int flags, Operation<Boolean> original,
-                                   @Share("materialGrade") LocalIntRef grade) {
+                                   @Share("materialGrade") LocalRef<HarvestPurity.Mark> grade) {
         boolean changed = original.call(world, pos, state, flags);
-        if (changed && grade.get() >= 0 && world instanceof ServerLevel server)
+        if (changed && grade.get() != null && world instanceof ServerLevel server)
             HarvestPurity.restore(server.getChunkAt(pos), pos, state, grade.get());
         return changed;
     }
@@ -77,8 +77,8 @@ public abstract class PurityContraptionMixin {
     @WrapOperation(method = "addBlocksToWorld", at = @At(value = "INVOKE", target =
         "Lnet/minecraft/world/level/block/Block;dropResources(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/BlockEntity;)V"))
     private void faults$blocked(BlockState state, LevelAccessor world, BlockPos pos, BlockEntity entity,
-                                Operation<Void> original, @Share("materialGrade") LocalIntRef grade) {
-        if (grade.get() >= 0 && world instanceof ServerLevel server)
+                                Operation<Void> original, @Share("materialGrade") LocalRef<HarvestPurity.Mark> grade) {
+        if (grade.get() != null && world instanceof ServerLevel server)
             HarvestPurity.displaced(server, pos, state, grade.get(), () -> original.call(state, world, pos, entity));
         else original.call(state, world, pos, entity);
     }

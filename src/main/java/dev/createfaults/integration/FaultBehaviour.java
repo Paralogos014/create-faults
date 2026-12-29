@@ -9,6 +9,7 @@ import dev.createfaults.api.MachineAdapter;
 import dev.createfaults.core.MachineState;
 import dev.createfaults.core.PrecisionRules;
 import dev.createfaults.precision.Precision;
+import dev.createfaults.precision.StockEffects;
 import dev.createfaults.core.WearEngine;
 import dev.createfaults.core.WearPolicy;
 import dev.createfaults.core.WorkClock;
@@ -28,8 +29,11 @@ import com.simibubi.create.foundation.block.IBE;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.Block;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.CRC32C;
 
 public final class FaultBehaviour extends BlockEntityBehaviour {
     public static final BehaviourType<FaultBehaviour> TYPE = new BehaviourType<>();
@@ -38,25 +42,39 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
     private MachineState state;
     private volatile int precision = PrecisionRules.STANDARD;
     private int snapshotVersion = 2;
+    private StockEffects stock = StockEffects.NONE;
     private WearPolicy policy = WearPolicy.DEFAULT;
     private ResourceLocation material;
     private ResourceLocation process;
     private ResourceLocation scrap = ResourceLocation.withDefaultNamespace("iron_nugget");
     private int scrapCount = 4;
     private int syncTicks;
+    private boolean portableProxy;
+    private byte[] syncTemplate;
     private boolean scrapping;
     private CompoundTag quarantinedData;
     private volatile double publishedEfficiency = 1;
     private boolean connectionBlocked;
     private final WorkClock workClock = new WorkClock();
 
-    public FaultBehaviour(SmartBlockEntity blockEntity) { super(blockEntity); }
+    public FaultBehaviour(SmartBlockEntity blockEntity) {
+        super(blockEntity);
+        // Machines placed or loaded together used to send every block update on one tick.
+        // Spread the first refresh over the next second. Transitions still bypass the timer.
+        syncTicks = Math.floorMod(net.minecraft.util.Mth.murmurHash3Mixer(blockEntity.getBlockPos().hashCode()), 20);
+    }
     @Override public BehaviourType<?> getType() { return TYPE; }
     // Safe NBT is used by schematics too: preserve wear instead of manufacturing free new machines.
     @Override public boolean isSafeNBT() { return true; }
     public MachineState state() { return state; }
     public int precision() { return precision; }
     public double efficiency() { return publishedEfficiency; }
+    /** An automation update can rely on the regular server refresh only while this behaviour ticks. */
+    public boolean periodicSyncActive() {
+        return state != null && !state.destroyed() && quarantinedData == null && !portableProxy
+            && getWorld() != null && !getWorld().isClientSide && !blockEntity.isVirtual() && !blockEntity.isRemoved()
+            && FaultApi.owner(blockEntity) == blockEntity && FaultApi.findAdapter(blockEntity) != null;
+    }
     public boolean allowWorkTick() {
         return getWorld() == null || blockEntity.isVirtual()
             || workClock.advance(getWorld().getGameTime(), efficiency());
@@ -76,7 +94,7 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
         if (getWorld() == null || getWorld().isClientSide || blockEntity.isVirtual()
             || FaultApi.findAdapter(blockEntity) == null || !FaultProfiles.machine(blockEntity.getBlockState().getBlock()).enabled())
             return false;
-        initializePortable();
+        initializeState();
         blockEntity.setChanged();
         blockEntity.sendData();
         return true;
@@ -84,6 +102,11 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
 
     /** A detached representation of a native contraption block has no world ticker or kinetic network. */
     public boolean initializePortable() {
+        portableProxy = true;
+        return initializeState();
+    }
+
+    private boolean initializeState() {
         if (state != null) return true;
         if (FaultApi.findAdapter(blockEntity) == null || !FaultProfiles.machine(blockEntity.getBlockState().getBlock()).enabled()) return false;
         FaultProfiles.Resolved resolved;
@@ -150,6 +173,9 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
     /** NBT getters return zero for absent/wrongly typed fields; that must not clear faults or grace. */
     private static void requireSnapshotFields(CompoundTag tag) {
         requireFields(tag, Tag.TAG_INT, "version", "grace", "scrap_count");
+        var effects = StockEffects.read(tag);
+        if (effects.role() != null && (tag.getInt("scrap_count") != 0 || tag.getInt("precision") > effects.fraction()))
+            throw new IllegalArgumentException("Inconsistent substitute material");
         if (tag.getInt("version") == 2) {
             requireFields(tag, Tag.TAG_INT, "precision");
             PrecisionRules.check(tag.getInt("precision"));
@@ -255,6 +281,7 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
             .withStyle(state.ratio() > .5 ? ChatFormatting.GREEN : ChatFormatting.YELLOW));
         tooltip.add(Component.translatable("create_faults.goggles.robustness", format(state.robustness())).withStyle(ChatFormatting.GRAY));
         Precision.describe(tooltip, blockEntity.getBlockState().getBlock().asItem().getDefaultInstance(), precision);
+        stock.describe(tooltip);
         tooltip.add(Component.translatable("create_faults.goggles.efficiency", Math.round(efficiency() * 100)).withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable(state.jammed() ? "create_faults.status.jammed"
             : "create_faults.status." + state.condition(policy).name().toLowerCase(Locale.ROOT)).withStyle(ChatFormatting.YELLOW));
@@ -262,6 +289,14 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
     private static String format(double value) { return String.format(Locale.ROOT, "%.1f", value); }
 
     @Override public void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
+        if (clientPacket && state != null && quarantinedData == null && !portableProxy
+            && getWorld() != null && !blockEntity.isVirtual() && !blockEntity.isRemoved()) {
+            tag.remove(KEY);
+            tag.putByteArray(SYNC, syncBytes());
+            return;
+        }
+        // A moving contraption may reuse an update tag originally captured on the ground.
+        if (clientPacket) tag.remove(SYNC);
         if (state != null) tag.put(KEY, writeState());
         else if (material != null || process != null) {
             CompoundTag quality = new CompoundTag();
@@ -271,10 +306,79 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
         }
     }
 
+    private static final String SYNC = "CreateFaultsSync";
+    private static final byte WIRE_VERSION = 1;
+    // Big endian. Only the jam flag, remaining grace and durability change between full state reads.
+    private static final int DYNAMIC_END = 2 + Integer.BYTES + Double.BYTES;
+    private static final int IDS_START = DYNAMIC_END + 4 + 2 * Short.BYTES + Integer.BYTES + 8 * Double.BYTES;
+
+    private byte[] syncBytes() {
+        if (syncTemplate == null) {
+            // Resource locations cannot contain newlines. Send names, never local registry ordinals.
+            byte[] ids = (material + "\n" + process + "\n" + scrap + "\n"
+                + (stock.role() == null ? "" : stock.role())).getBytes(StandardCharsets.UTF_8);
+            var buf = ByteBuffer.allocate(IDS_START + ids.length + Integer.BYTES);
+            buf.position(DYNAMIC_END);
+            buf.put((byte)snapshotVersion).put((byte)precision).put((byte)scrapCount).put((byte)stock.fraction())
+                .putShort((short)stock.life()).putShort((short)stock.toughness()).putInt(policy.repairGraceTicks())
+                .putDouble(state.maximum()).putDouble(state.robustness())
+                .putDouble(policy.passivePerSecond()).putDouble(policy.workingPerSecond())
+                .putDouble(policy.criticalRatio()).putDouble(policy.minimumEfficiency())
+                .putDouble(policy.minFailureRate()).putDouble(policy.maxFailureRate()).put(ids);
+            syncTemplate = buf.array();
+        }
+        // NBT owns the published bytes. Subsequent ticks must not mutate a packet in flight.
+        byte[] bytes = syncTemplate.clone();
+        ByteBuffer.wrap(bytes).put(WIRE_VERSION).put((byte)(state.jammed() ? 1 : 0))
+            .putInt(state.graceTicks()).putDouble(state.durability())
+            .putInt(bytes.length - Integer.BYTES, checksum(bytes));
+        return bytes;
+    }
+
+    private static int checksum(byte[] bytes) {
+        var crc = new CRC32C();
+        crc.update(bytes, 0, bytes.length - Integer.BYTES);
+        return (int)crc.getValue();
+    }
+
+    private void readSync(byte[] bytes) {
+        var buf = ByteBuffer.wrap(bytes);
+        int end = bytes.length - Integer.BYTES;
+        if (end <= IDS_START || buf.get() != WIRE_VERSION || buf.getInt(end) != checksum(bytes))
+            throw new IllegalArgumentException("Invalid fault sync format or checksum");
+        int jam = buf.get();
+        int grace = buf.getInt();
+        double durability = buf.getDouble();
+        int version = buf.get(), grade = buf.get(), count = buf.get(), share = buf.get();
+        int life = buf.getShort(), toughness = buf.getShort(), protection = buf.getInt();
+        if ((jam != 0 && jam != 1) || (version != 1 && version != 2)
+            || (version == 1 && grade != PrecisionRules.STANDARD) || count < 0 || count > 64)
+            throw new IllegalArgumentException("Invalid fault sync fields");
+        PrecisionRules.check(grade);
+        var synced = new MachineState(buf.getDouble(), durability, buf.getDouble(), jam == 1, grace);
+        var rates = new WearPolicy(buf.getDouble(), buf.getDouble(), buf.getDouble(),
+            buf.getDouble(), buf.getDouble(), buf.getDouble(), protection);
+        var ids = new String(bytes, IDS_START, end - IDS_START, StandardCharsets.UTF_8).split("\n", -1);
+        if (ids.length != 4) throw new IllegalArgumentException("Invalid fault sync identifiers");
+        var effects = new StockEffects(life, toughness, ids[3].isEmpty() ? null : ResourceLocation.parse(ids[3]), share);
+        if (effects.role() != null && (life != 0 || toughness != 0 || count != 0 || version == 2 && grade > share))
+            throw new IllegalArgumentException("Invalid fault sync substitute");
+        material = ResourceLocation.parse(ids[0]);
+        process = ResourceLocation.parse(ids[1]);
+        scrap = ResourceLocation.parse(ids[2]);
+        snapshotVersion = version;
+        precision = grade;
+        scrapCount = count;
+        state = synced;
+        policy = rates;
+        stock = effects;
+    }
+
     private CompoundTag writeState() {
         if (quarantinedData != null) return quarantinedData.copy();
         CompoundTag tag = new CompoundTag();
         tag.putInt("version", snapshotVersion);
+        stock.write(tag);
         if (snapshotVersion == 2) tag.putInt("precision", precision);
         tag.putDouble("maximum", state.maximum());
         tag.putDouble("durability", state.durability());
@@ -298,7 +402,9 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
     }
 
     @Override public void read(CompoundTag parent, HolderLookup.Provider registries, boolean clientPacket) {
-        if (!parent.contains(KEY)) {
+        syncTemplate = null;
+        boolean compact = clientPacket && parent.contains(SYNC) && !parent.contains(KEY);
+        if (!compact && !parent.contains(KEY)) {
             if (parent.contains(QUALITY, Tag.TAG_COMPOUND)) {
                 CompoundTag quality = parent.getCompound(QUALITY);
                 material = ResourceLocation.tryParse(quality.getString("material"));
@@ -306,11 +412,17 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
             }
             return;
         }
-        CompoundTag tag = savedSnapshot(parent);
+        CompoundTag tag = compact ? null : savedSnapshot(parent);
         quarantinedData = null;
         try {
+            if (compact) {
+                readSync(parent.getByteArray(SYNC));
+                publishEfficiency();
+                return;
+            }
             requireSnapshotFields(tag);
             snapshotVersion = tag.getInt("version");
+            stock = StockEffects.read(tag);
             precision = snapshotVersion == 1 ? PrecisionRules.STANDARD : tag.getInt("precision");
             state = new MachineState(tag.getDouble("maximum"), tag.getDouble("durability"), tag.getDouble("robustness"),
                 tag.getBoolean("jammed"), tag.getInt("grace"));
@@ -323,7 +435,10 @@ public final class FaultBehaviour extends BlockEntityBehaviour {
                 p.getDouble("efficiency"), p.getDouble("failure_min"), p.getDouble("failure_max"), p.getInt("grace"));
         } catch (RuntimeException ex) {
             // Stop safely, preserving unknown data for recovery instead of resetting or deleting the machine.
-            quarantinedData = tag.copy();
+            if (compact) {
+                quarantinedData = new CompoundTag();
+                quarantinedData.put(SYNC, parent.get(SYNC).copy());
+            } else quarantinedData = tag.copy();
             state = new MachineState(1, .1, 1, true, 200);
             material = FaultProfiles.DEFAULT;
             process = FaultProfiles.DEFAULT;

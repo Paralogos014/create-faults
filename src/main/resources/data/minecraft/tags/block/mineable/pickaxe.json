@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "create_faults:purifier",
+    "create_faults:sorting_depot",
     "create_faults:blender"
   ]
 }

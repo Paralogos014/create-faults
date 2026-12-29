@@ -1,7 +1,9 @@
 package dev.createfaults.workstation;
 
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import dev.createfaults.integration.FaultBehaviour;
 import dev.createfaults.precision.MaterialPurity;
+import dev.createfaults.precision.BlendComposition;
 import dev.createfaults.precision.Precision;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -21,11 +23,11 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 import java.util.List;
 
 /** Each port is a batch lane. Only finished material is exposed for automated extraction. */
-public final class MaterialStationEntity extends KineticBlockEntity {
+public class MaterialStationEntity extends KineticBlockEntity {
     private final int lanes;
     private final ItemStackHandler storage;
     private final int[] lastCounts;
-    private final IItemHandler ports = new Ports(false);
+    private final Ports ports = new Ports(false);
     private final IItemHandlerModifiable menu = new MenuPorts();
     private int setting;
     private boolean redstoneControl;
@@ -76,9 +78,10 @@ public final class MaterialStationEntity extends KineticBlockEntity {
     }
 
     private void selectBatch(int effective) {
-        if (batch != null && activeSetting == effective) return;
+        boolean charge = blender() && BlendComposition.charge(stack(0), stack(1));
+        if (batch != null && activeSetting == effective && charge == (batch == StationBatch.CHARGE)) return;
         activeSetting = effective;
-        batch = blender() ? StationBatch.blend(effective) : StationBatch.REFINE;
+        batch = charge ? StationBatch.CHARGE : blender() ? StationBatch.blend(effective) : StationBatch.REFINE;
         progress = 0;
         outputBlocked = false;
     }
@@ -94,13 +97,20 @@ public final class MaterialStationEntity extends KineticBlockEntity {
         if (stack(0).isEmpty() || blender() && stack(1).isEmpty()) return -1;
         int effective = effectiveSetting();
         int left = MaterialPurity.get(stack(0));
-        if (blender()) return StationBatch.blend(effective).average(left, MaterialPurity.get(stack(1)));
+        if (blender()) {
+            if (BlendComposition.charge(stack(0), stack(1))) return 85;
+            if (BlendComposition.powder(stack(1))) {
+                int diluted = left * effective / 10;
+                return diluted < 1 ? -1 : diluted;
+            }
+            return StationBatch.blend(effective).average(left, MaterialPurity.get(stack(1)));
+        }
         return left >= effective ? -1 : Math.min(effective, left + step(Precision.of(this)));
     }
 
     boolean feed(ItemStack stack) {
         for (int i = 0; i < lanes; i++)
-            if (ports.insertItem(i, stack.copyWithCount(1), false).isEmpty()) return true;
+            if (ports.insertItem(i, stack.copyWithCount(1), false, true).isEmpty()) return true;
         return false;
     }
 
@@ -120,10 +130,21 @@ public final class MaterialStationEntity extends KineticBlockEntity {
     }
 
     private void changed() {
+        changed(true);
+    }
+
+    private void changed(boolean immediate) {
+        if (blender()) selectBatch(activeSetting);
         rememberCounts();
         outputBlocked = false;
         setChanged();
-        if (level != null && !level.isClientSide) sendData();
+        if (level == null || level.isClientSide) return;
+        // The staggered fault update already includes the entire station every 20 ticks.
+        if (!immediate) {
+            var fault = getBehaviour(FaultBehaviour.TYPE);
+            if (fault != null && fault.periodicSyncActive()) return;
+        }
+        sendData();
     }
 
     private void rememberCounts() {
@@ -131,11 +152,10 @@ public final class MaterialStationEntity extends KineticBlockEntity {
     }
 
     private boolean validInput(int slot, ItemStack input) {
-        if (slot < 0 || slot >= lanes || input.isEmpty() || !MaterialPurity.supports(input)) return false;
-        if (!blender()) return MaterialPurity.get(input) < effectiveSetting();
-        var other = stack(1 - slot);
-        return other.isEmpty() || (ItemStack.isSameItem(input, other)
-            && MaterialPurity.get(input) != MaterialPurity.get(other));
+        if (slot < 0 || slot >= lanes || input.isEmpty()) return false;
+        if (!blender()) return MaterialPurity.supports(input) && MaterialPurity.get(input) < effectiveSetting();
+        return slot == 0 ? BlendComposition.compatible(input, stack(1))
+            : BlendComposition.compatible(stack(0), input);
     }
 
     @Override public void tick() {
@@ -151,11 +171,12 @@ public final class MaterialStationEntity extends KineticBlockEntity {
             if (!stack(queuedSlot).isEmpty()) return;
             storage.setStackInSlot(queuedSlot, queued);
             queued = ItemStack.EMPTY;
-            changed();
+            changed(false);
         }
         if (outputBlocked || stack(0).getCount() < batch.left()
             || blender() && stack(1).getCount() < batch.right()) return;
         if (!blender() && MaterialPurity.get(stack(0)) >= activeSetting) return;
+        if (blender() && BlendComposition.powder(stack(1)) && targetPurity() < 1) return;
         float speed = Math.abs(getSpeed());
         if (speed <= 0 || !Float.isFinite(speed)) return;
         // At 64 effective RPM a refining pass takes 60 ticks. Mixing costs 20 ticks per item.
@@ -167,35 +188,30 @@ public final class MaterialStationEntity extends KineticBlockEntity {
         for (int i = 0; i < lanes; i++) if (!validInput(i, stack(i))) return;
         int grade = targetPurity();
         if (grade < 0) return;
-        int extra = blender() ? batch.remainder(MaterialPurity.get(stack(0)), MaterialPurity.get(stack(1))) : 0;
-        // Allocate the extra points to the right lot first. At most one lot straddles the boundary.
-        ItemStack[] products = new ItemStack[lanes];
-        ItemStack split = ItemStack.EMPTY;
-        int splitSlot = 0;
-        for (int i = lanes - 1; i >= 0; i--) {
-            int count = i == 0 ? batch.left() : batch.right();
-            int high = Math.min(extra, count);
-            extra -= high;
-            if (high > 0 && high < count) {
-                split = MaterialPurity.set(stack(i).copyWithCount(high), grade + 1);
-                splitSlot = lanes + i;
-            }
-            products[i] = high == count ? MaterialPurity.set(stack(i).copyWithCount(count), grade + 1)
-                : MaterialPurity.set(stack(i).copyWithCount(count - high), grade);
-            if (!storage.insertItem(lanes + i, products[i], true).isEmpty()) {
-                outputBlocked = true;
-                return;
-            }
+        var products = StationProducts.preview(stack(0), blender() ? stack(1) : ItemStack.EMPTY, batch, grade);
+        if (products.left().isEmpty() || !storage.insertItem(lanes, products.left(), true).isEmpty()
+            || !products.right().isEmpty() && !storage.insertItem(3, products.right(), true).isEmpty()) {
+            outputBlocked = true;
+            return;
         }
         // All outputs fit. No changes while simulating, when stalled or when only one side would fit.
-        for (int i = 0; i < lanes; i++) {
-            storage.extractItem(i, i == 0 ? batch.left() : batch.right(), false);
-            storage.insertItem(lanes + i, products[i], false);
-        }
-        queued = split;
-        queuedSlot = splitSlot;
+        storage.extractItem(0, batch.left(), false);
+        if (blender()) storage.extractItem(1, batch.right(), false);
+        storage.insertItem(lanes, products.left(), false);
+        if (!products.right().isEmpty()) storage.insertItem(3, products.right(), false);
+        queued = products.overflow();
+        queuedSlot = products.overflowSlot();
         progress = 0;
-        changed();
+        changed(false);
+    }
+
+    // Vanilla constructs one update packet and broadcasts that same packet to all tracking players.
+    // Only optimize the packet, never the saved, portable, or initial chunk tag.
+    @Override public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
+        if (level == null || level.isClientSide || isVirtual() || isRemoved()
+            || getClass() != MaterialStationEntity.class) return super.getUpdatePacket();
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this,
+            (entity, access) -> StationUpdateTag.wrap(entity.getUpdateTag(access)));
     }
 
     @Override protected void write(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket) {
@@ -223,6 +239,7 @@ public final class MaterialStationEntity extends KineticBlockEntity {
             ? Math.clamp(tag.getInt("MaterialActiveSetting"), 1, maxSetting()) : setting);
         for (int i = 0; i < storage.getSlots(); i++)
             storage.setStackInSlot(i, ItemStack.parseOptional(registries, tag.getCompound("MaterialSlot" + i)));
+        selectBatch(activeSetting);
         rememberCounts();
         if (blender()) {
             queued = ItemStack.parseOptional(registries, tag.getCompound("MaterialSlot4"));
@@ -260,7 +277,8 @@ public final class MaterialStationEntity extends KineticBlockEntity {
             var item = stack(i);
             if (!item.isEmpty()) lines.add(Component.translatable(i < lanes ?
                 "create_faults.station.input" : "create_faults.station.output",
-                item.getHoverName(), item.getCount(), MaterialPurity.get(item)).withStyle(ChatFormatting.GRAY));
+                item.getHoverName(), item.getCount(), item.is(dev.createfaults.CreateFaults.CHARGE.get()) ? 85 : MaterialPurity.get(item))
+                .withStyle(ChatFormatting.GRAY));
         }
         if (!queued.isEmpty()) lines.add(Component.translatable("create_faults.station.queued",
             queued.getHoverName(), queued.getCount(), MaterialPurity.get(queued)).withStyle(ChatFormatting.GRAY));
@@ -284,12 +302,16 @@ public final class MaterialStationEntity extends KineticBlockEntity {
         @Override public boolean isItemValid(int slot, ItemStack item) { return validInput(slot, item); }
 
         @Override public ItemStack insertItem(int slot, ItemStack item, boolean simulate) {
+            return insertItem(slot, item, simulate, manual);
+        }
+
+        private ItemStack insertItem(int slot, ItemStack item, boolean simulate, boolean immediate) {
             if (!validInput(slot, item)) return item;
             int original = item.getCount();
             var left = storage.insertItem(slot, item, simulate);
             if (!simulate && original != left.getCount()) {
                 if (manual) progress = 0;
-                changed();
+                changed(immediate);
             }
             return left;
         }
@@ -299,7 +321,7 @@ public final class MaterialStationEntity extends KineticBlockEntity {
             var taken = storage.extractItem(slot, amount, simulate);
             if (!simulate && !taken.isEmpty()) {
                 if (slot < lanes) progress = 0;
-                changed();
+                changed(manual);
             }
             return taken;
         }

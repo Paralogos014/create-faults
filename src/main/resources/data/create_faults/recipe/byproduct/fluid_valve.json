@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    },
+    {
+      "item": "create:fluid_pipe"
+    }
+  ],
+  "result": {
+    "id": "create:fluid_valve",
+    "count": 1
+  }
+}

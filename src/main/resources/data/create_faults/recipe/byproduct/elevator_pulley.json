@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "B",
+    "C",
+    "I"
+  ],
+  "key": {
+    "B": {
+      "item": "create:brass_casing"
+    },
+    "C": {
+      "item": "minecraft:dried_kelp_block"
+    },
+    "I": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    }
+  },
+  "result": {
+    "id": "create:elevator_pulley",
+    "count": 1
+  }
+}

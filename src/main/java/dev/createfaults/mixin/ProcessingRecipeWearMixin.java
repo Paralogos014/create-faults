@@ -12,6 +12,7 @@ public abstract class ProcessingRecipeWearMixin {
     @Inject(method="rollResults(Ljava/util/List;Lnet/minecraft/util/RandomSource;)Ljava/util/List;",at=@At("RETURN"),cancellable=true)
     private void faults$inherit(CallbackInfoReturnable<List<ItemStack>> cir) {
         cir.setReturnValue(MachineItems.processResults(cir.getReturnValue(),
-            (Object)this instanceof com.simibubi.create.content.kinetics.press.PressingRecipe));
+            (Object)this instanceof com.simibubi.create.content.kinetics.press.PressingRecipe
+                && !dev.createfaults.precision.MixtureProcessing.isSubstitute(this)));
     }
 }

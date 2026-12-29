@@ -1,13 +1,19 @@
 package dev.createfaults.workstation;
 
 import dev.createfaults.CreateFaults;
+import dev.createfaults.api.Minerals;
+import dev.createfaults.precision.BlendComposition;
 import dev.createfaults.precision.MaterialPurity;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
+import dev.createfaults.client.WorkshopPanel;
+import dev.createfaults.client.WorkshopPanel.Key;
+import static dev.createfaults.client.WorkshopPanel.*;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -16,13 +22,9 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 /** All displayed machine values come from the synchronized menu, even on a moving plot. */
 @EventBusSubscriber(modid = CreateFaults.ID, value = Dist.CLIENT)
 public final class StationScreen extends AbstractContainerScreen<StationMenu> {
-    private static final int INK = 0xff221e21, SHADOW = 0xff45332d, COPPER = 0xffb47145, RIM = 0xffeeb67b;
-    private static final int SLATE = 0xff39444d, DARK = 0xff1b252d, LIGHT = 0xff697580;
-    private static final int PAPER = 0xffffefd4, DIM = 0xffc2ced2, AQUA = 0xff76e7d9, GOLD = 0xffffca70;
-    private static final int WARNING = 0xffff927a;
     private static final int[] STEPS = {0, 1, 4, 5};
     private final int accent;
-    private final DialButton[] buttons = new DialButton[6];
+    private final Key[] buttons = new Key[6];
 
     @SubscribeEvent
     public static void register(RegisterMenuScreensEvent event) {
@@ -59,7 +61,8 @@ public final class StationScreen extends AbstractContainerScreen<StationMenu> {
     }
 
     private void button(int id, int x, int y, int width, Component text, Component hint) {
-        buttons[id] = addRenderableWidget(new DialButton(leftPos + x, topPos + y, width, text, hint, id));
+        buttons[id] = addRenderableWidget(new Key(leftPos + x, topPos + y, width, 19, text, ignored -> send(id)));
+        buttons[id].setTooltip(Tooltip.create(hint));
     }
 
     private Component signalLabel() { return ui(menu.redstoneControl() ? "signal_on" : "signal_off"); }
@@ -67,97 +70,90 @@ public final class StationScreen extends AbstractContainerScreen<StationMenu> {
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         for (int id : STEPS) {
             if (buttons[id] == null) continue;
+            if (charging()) { buttons[id].active = false; continue; }
             buttons[id].active = id == 0 || id == 4 ? menu.setting() > 1 : menu.setting() < (menu.blender() ? 9 : 100);
         }
         buttons[2].setMessage(signalLabel());
+        buttons[2].redstone(menu.redstoneControl());
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
         if (!menu.getCarried().isEmpty()) return;
         Component hint = null;
         if (isHovering(76, 46, 60, 44, mouseX, mouseY)) hint = ui("progress_hint");
-        else if (isHovering(106, 92, 95, 12, mouseX, mouseY)) hint = ui("estimate_hint");
-        else if (isHovering(70, 24, 72, 19, mouseX, mouseY)) hint = ui("manual");
-        else if (menu.blender() && isHovering(11, 46, 63, 12, mouseX, mouseY)) hint = ui("need");
+        else if (isHovering(106, 92, 95, 12, mouseX, mouseY)) hint = prediction();
+        else if (isHovering(70, 24, 72, 19, mouseX, mouseY)) hint = ui(charging() ? "charge_hint" : "manual");
+        else if (menu.blender() && isHovering(11, 46, 63, 12, mouseX, mouseY))
+            hint = ui(diluting() ? "dilute_hint" : "need");
         if (hint != null) graphics.renderTooltip(font, font.split(hint, Math.min(202, width - 18)), mouseX, mouseY);
     }
 
-    private static void bevel(GuiGraphics g, int x, int y, int w, int h, int upper, int face, int lower) {
-        g.fill(x, y, x + w, y + h, lower);
-        g.fill(x, y, x + w - 1, y + h - 1, upper);
-        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, face);
-    }
-
-    private static void rivet(GuiGraphics g, int x, int y) {
-        bevel(g, x - 2, y - 2, 5, 5, RIM, COPPER, SHADOW);
-        g.fill(x - 1, y, x + 2, y + 1, SHADOW);
-    }
-
-    @SuppressWarnings("deprecation") // 1.21.1 otherwise flushes the GPU buffer for each bevel edge.
     @Override protected void renderBg(GuiGraphics g, float partialTick, int mouseX, int mouseY) {
-        g.pose().pushPose();
-        g.pose().translate(leftPos, topPos, 0);
-        g.drawManaged(() -> panel(g));
-        g.pose().popPose();
+        (menu.blender() ? WorkshopPanel.BLENDER : WorkshopPanel.PURIFIER).draw(g, leftPos, topPos);
+        if (menu.blender()) {
+            // A diamond charge always uses 5:1. Ordinary blends retain their manual setting under signal control.
+            int split = leftPos + 76 + (charging() ? 50 : 6 * Math.clamp(menu.setting(), 1, 9));
+            g.fill(leftPos + 76, topPos + 39, split, topPos + 41, GOLD);
+            g.fill(split, topPos + 39, leftPos + 136, topPos + 41, AQUA);
+        }
+        int done = 43 * Math.clamp(menu.progressPercent(), 0, 100) / 100;
+        if (done != 0) g.fill(leftPos + 81, topPos + 67, leftPos + 81 + done, topPos + 71, accent);
+        if (menu.signal() > 0) drawSignal(g);
     }
 
-    private void panel(GuiGraphics g) {
-        // Rolled copper edges, dark enamel instrument plate and inset inventory tray.
-        g.fill(3, 0, 209, 228, INK);
-        g.fill(0, 3, 212, 225, INK);
-        bevel(g, 2, 2, 208, 224, RIM, COPPER, SHADOW);
-        bevel(g, 5, 4, 202, 123, LIGHT, SLATE, INK);
-        bevel(g, 5, 129, 202, 95, 0xffe1dccb, 0xffafa99b, SHADOW);
-        bevel(g, 10, 7, 192, 14, INK, DARK, LIGHT);
-        g.fill(13, 10, 15, 18, accent);
-        if (menu.blender()) g.fill(16, 10, 18, 18, AQUA);
-        bevel(g, 70, 24, 72, 19, INK, DARK, LIGHT);
-        // The blend scale always shows the saved manual setting, including under signal control.
-        if (menu.blender()) {
-            int split = 76 + 6 * Math.clamp(menu.setting(), 1, 9);
-            g.fill(76, 39, split, 41, GOLD);
-            g.fill(split, 39, 136, 41, AQUA);
-        }
-        bevel(g, 10, 46, 192, 46, INK, DARK, LIGHT);
-        g.fill(75, 49, 76, 89, SLATE);
-        g.fill(136, 49, 137, 89, SLATE);
-        for (var slot : menu.slots) {
-            if (slot.y == 61) {
-                int trim = slot.x > 106 ? RIM : slot.x == 55 ? AQUA : accent;
-                bevel(g, slot.x - 2, slot.y - 2, 20, 20, trim, SHADOW, COPPER);
-                bevel(g, slot.x - 1, slot.y - 1, 18, 18, INK, SLATE, LIGHT);
-            } else {
-                bevel(g, slot.x - 1, slot.y - 1, 18, 18, 0xff534c49, 0xff817b73, 0xffebe1cd);
+    @SuppressWarnings("deprecation") // In 1.21.1 this avoids a GPU flush per segment.
+    private void drawSignal(GuiGraphics g) {
+        g.drawManaged(() -> {
+            for (int i = 0; i < Math.min(15, menu.signal()); i++) {
+                int x = leftPos + 109 + 2 * i;
+                g.fill(x, topPos + 120, x + 1, topPos + 123, 0xfff4564c);
             }
-        }
-        // Graduation marks and an arrow point from feed to output.
-        bevel(g, 79, 65, 47, 8, INK, SLATE, LIGHT);
-        g.fill(81, 67, 81 + 43 * Math.clamp(menu.progressPercent(), 0, 100) / 100, 71, accent);
-        for (int i = 0; i <= 4; i++) {
-            int x = 81 + 42 * i / 4;
-            g.fill(x, i % 2 == 0 ? 61 : 62, x + 1, 64, LIGHT);
-        }
-        for (int i = 0; i < 5; i++) g.fill(128 + i, 64 + i, 129 + i, 74 - i, accent);
-        g.fill(105, 94, 106, 103, LIGHT);
-        // A small input meter keeps signal strength visible even with redstone control off.
-        bevel(g, 105, 106, 38, 19, INK, DARK, LIGHT);
-        for (int i = 0; i < 15; i++)
-            g.fill(109 + 2 * i, 120, 110 + 2 * i, 123, i < menu.signal() ? 0xfff4564c : SLATE);
-        rivet(g, 14, 135);
-        rivet(g, 197, 135);
-        rivet(g, 14, 216);
-        rivet(g, 197, 216);
-        g.fill(26, 201, 186, 202, 0xff736555);
-        g.fill(26, 202, 186, 203, 0xffd3c9b6);
+        });
     }
 
     private static String setting(int value, boolean blend) {
         return blend ? value * 10 + "% / " + (10 - value) * 10 + "%" : value + "%";
     }
 
+    private boolean diluting() {
+        return menu.blender() && BlendComposition.powder(menu.getSlot(1).getItem());
+    }
+    private boolean charging() {
+        return menu.blender() && BlendComposition.charge(menu.getSlot(0).getItem(), menu.getSlot(1).getItem());
+    }
+
+    private Component prediction() {
+        var a = menu.getSlot(0).getItem();
+        var b = menu.blender() ? menu.getSlot(1).getItem() : ItemStack.EMPTY;
+        if (a.isEmpty() || menu.blender() && b.isEmpty()) return ui(diluting() ? "dilute_hint" : "estimate_hint");
+        // Slot synchronization and the effective ratio travel in distinct menu updates. Never
+        // apportion traces against a stale total while a changed slot is still in transit.
+        if (!BlendComposition.compatible(a, b)) return ui("estimate_hint");
+        if (charging()) return ui("charge_hint");
+        if (menu.targetPurity() < 0) return ui(diluting() ? "too_dilute" : "estimate_hint");
+        var batch = menu.blender() ? StationBatch.blend(menu.effectiveSetting()) : StationBatch.REFINE;
+        if (menu.blender() && !diluting() && batch.average(MaterialPurity.get(a), MaterialPurity.get(b))
+            != menu.targetPurity()) return ui("estimate_hint");
+        var products = StationProducts.preview(a, b, batch, menu.targetPurity());
+        if (products.left().isEmpty()) return ui("unsafe");
+        var text = ui(diluting() ? "dilute_hint" : "estimate_hint").copy();
+        for (var lot : java.util.List.of(products.left(), products.right(), products.overflow())) {
+            if (lot.isEmpty()) continue;
+            int grade = MaterialPurity.get(lot);
+            text.append("\n").append(ui("lot", lot.getCount(), grade).copy().withStyle(ChatFormatting.GOLD));
+            int remaining = 100 - grade;
+            for (var entry : new java.util.TreeMap<>(MaterialPurity.impurities(lot)).entrySet()) {
+                text.append("  ").append(ui("trace", Minerals.name(entry.getKey()), entry.getValue()));
+                remaining -= entry.getValue();
+            }
+            if (remaining > 0) text.append("  ").append(ui("trace", ui("inert"), remaining).copy().withStyle(ChatFormatting.GRAY));
+        }
+        return text;
+    }
+
     private String estimate(StationBatch batch) {
         int result = menu.targetPurity();
         if (result < 0) return "--";
-        if (batch != null) {
+        if (batch != null && !diluting()) {
             var a = menu.getSlot(0).getItem();
             var b = menu.getSlot(1).getItem();
             if (a.isEmpty() || b.isEmpty()) return "--";
@@ -174,10 +170,10 @@ public final class StationScreen extends AbstractContainerScreen<StationMenu> {
     @Override protected void renderLabels(GuiGraphics g, int mouseX, int mouseY) {
         boolean blend = menu.blender();
         int effective = Math.clamp(menu.effectiveSetting(), 1, blend ? 9 : 100);
-        g.drawString(font, title, 22, 10, PAPER, false);
-        Component mode = ui(blend ? "ratio" : "target");
+        g.drawString(font, title, 24, 10, PAPER, false);
+        Component mode = ui(charging() ? "charge" : diluting() ? "diluting" : blend ? "ratio" : "target");
         g.drawString(font, mode, 197 - font.width(mode), 10, accent, false);
-        centered(g, Component.literal(setting(Math.clamp(menu.setting(), 1, blend ? 9 : 100), blend)), 106, blend ? 28 : 30, PAPER);
+        centered(g, Component.literal(charging() ? "5 / 1" : setting(Math.clamp(menu.setting(), 1, blend ? 9 : 100), blend)), 106, blend ? 28 : 30, PAPER);
         if (blend) {
             centered(g, Component.literal("A"), 27, 30, GOLD);
             centered(g, Component.literal("B"), 185, 30, AQUA);
@@ -186,7 +182,7 @@ public final class StationScreen extends AbstractContainerScreen<StationMenu> {
         centered(g, ui("progress"), 106, 49, DIM);
         centered(g, ui("output"), 168, 49, DIM);
         centered(g, Component.literal(menu.progressPercent() + "%"), 106, 79, accent);
-        StationBatch batch = blend ? StationBatch.blend(effective) : null;
+        StationBatch batch = charging() ? StationBatch.CHARGE : blend ? StationBatch.blend(effective) : null;
         for (int i = 0; i < (blend ? 4 : 2); i++) {
             var slot = menu.getSlot(i);
             var stack = slot.getItem();
@@ -195,32 +191,13 @@ public final class StationScreen extends AbstractContainerScreen<StationMenu> {
                 int color = !stack.isEmpty() && stack.getCount() < needed ? WARNING : i == 0 ? GOLD : AQUA;
                 centered(g, Component.literal((i == 0 ? "A" : "B") + "×" + needed), slot.x + 8, 81, color);
             } else if (!stack.isEmpty()) {
-                centered(g, Component.literal(MaterialPurity.get(stack) + "%"), slot.x + 8, 81, DIM);
+                centered(g, Component.literal((stack.is(CreateFaults.CHARGE.get()) ? 85 : MaterialPurity.get(stack)) + "%"), slot.x + 8, 81, DIM);
             }
         }
-        centered(g, ui("effective", setting(effective, blend)), 57, 95, accent);
-        centered(g, ui("preview", estimate(batch)), 154, 95, PAPER);
+        centered(g, ui("effective", charging() ? "5 / 1" : setting(effective, blend)), 57, 95, accent);
+        centered(g, ui("preview", charging() ? "85%" : estimate(batch)), 154, 95, PAPER);
         centered(g, Component.literal(menu.signal() + "/15"), 124, 109, menu.signal() > 0 ? WARNING : DIM);
         g.drawString(font, playerInventoryTitle, 26, 133, INK, false);
-    }
-
-    private final class DialButton extends Button {
-        private final int id;
-        DialButton(int x, int y, int width, Component text, Component hint, int id) {
-            super(x, y, width, 19, text, button -> StationScreen.this.send(id), DEFAULT_NARRATION);
-            this.id = id;
-            setTooltip(Tooltip.create(hint));
-        }
-
-        @Override protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            int x = getX(), y = getY(), w = getWidth();
-            boolean hover = active && isHoveredOrFocused();
-            boolean signal = id == 2 && menu.redstoneControl();
-            int face = !active ? SLATE : hover ? 0xffffdea1 : signal ? 0xffbc5341 : 0xffd9955d;
-            g.fill(x, y, x + w, y + 19, hover ? PAPER : INK);
-            bevel(g, x + 1, y + 1, w - 2, 17, active ? RIM : LIGHT, face, SHADOW);
-            centered(g, getMessage(), x + w / 2, y + 6, !active ? DIM : signal && !hover ? PAPER : INK);
-        }
     }
 
     private void send(int id) {

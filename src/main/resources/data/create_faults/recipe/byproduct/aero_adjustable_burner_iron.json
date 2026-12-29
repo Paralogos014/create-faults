@@ -1,0 +1,39 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "aeronautics"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "aeronautics:adjustable_burner"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "item": "create:andesite_alloy"
+    },
+    "C": {
+      "tag": "aeronautics:burner_fire"
+    },
+    "R": {
+      "tag": "c:dusts/redstone"
+    },
+    "S": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    }
+  },
+  "pattern": [
+    "S S",
+    "SCS",
+    "ARA"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeronautics:adjustable_burner"
+  }
+}

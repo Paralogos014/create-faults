@@ -41,6 +41,8 @@ public final class CreateFaults {
     public static final DeferredItem<Item> UNFINISHED = ITEMS.registerSimpleItem("unfinished_machine", new Item.Properties());
     public static final DeferredItem<Item> BLANK = ITEMS.registerSimpleItem("bearing_blank", new Item.Properties());
     public static final DeferredItem<Item> BUSHING = ITEMS.registerSimpleItem("precision_bushing", new Item.Properties());
+    public static final DeferredItem<Item> POWDER = ITEMS.registerSimpleItem("andesite_alloy_powder", new Item.Properties());
+    public static final DeferredItem<Item> CHARGE = ITEMS.registerSimpleItem("diamond_charge", new Item.Properties());
     public static final DeferredItem<Item> MANUAL = ITEMS.registerItem("workshop_manual",
         dev.createfaults.precision.WorkshopManual::new, new Item.Properties().stacksTo(1));
     private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, ID);
@@ -48,8 +50,12 @@ public final class CreateFaults {
         CreativeModeTab.builder().title(Component.translatable("itemGroup.create_faults.workshop"))
             .icon(BUSHING::toStack).displayItems((parameters, output) -> {
                 output.accept(MANUAL.get());
+                dev.createfaults.bag.Bags.display(output);
+                output.accept(dev.createfaults.logistics.SortingDepot.ITEM.get());
+                output.accept(CHARGE.get());
                 output.accept(Workstations.PURIFIER_ITEM.get());
                 output.accept(Workstations.BLENDER_ITEM.get());
+                output.accept(POWDER.get());
                 output.accept(BLANK.get());
                 var bushing = BUSHING.toStack();
                 net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,
@@ -62,10 +68,16 @@ public final class CreateFaults {
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         Workstations.register(modBus);
+        dev.createfaults.bag.Bags.register(modBus);
+        dev.createfaults.feeding.Feeding.register(modBus);
+        dev.createfaults.logistics.SortingDepot.register(modBus);
         dev.createfaults.precision.GradedIngredient.register(modBus);
+        dev.createfaults.precision.ByproductIngredient.register(modBus);
+        dev.createfaults.precision.MixtureSmelting.register(modBus);
+        dev.createfaults.precision.MixtureCraft.register(modBus);
         TABS.register(modBus);
         modBus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) ->
-            event.registrar("1").playToClient(dev.createfaults.network.ContraptionWearPayload.TYPE,
+            event.registrar("3").playToClient(dev.createfaults.network.ContraptionWearPayload.TYPE,
                 dev.createfaults.network.ContraptionWearPayload.CODEC, dev.createfaults.network.ContraptionWearPayload::handle));
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.PlayerEvent.StartTracking event) -> {
             if (event.getTarget() instanceof com.simibubi.create.content.contraptions.AbstractContraptionEntity entity
@@ -73,6 +85,12 @@ public final class CreateFaults {
                 dev.createfaults.integration.ContraptionWear.of(entity).syncTo(player);
         });
         NeoForge.EVENT_BUS.addListener(this::reload);
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.server.ServerStartedEvent event) ->
+            dev.createfaults.precision.MixtureIndex.get(event.getServer().overworld()));
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.OnDatapackSyncEvent event) -> {
+            if (event.getPlayer() == null)
+                dev.createfaults.precision.MixtureIndex.get(event.getPlayerList().getServer().overworld());
+        });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) ->
             dev.createfaults.integration.MachineItems.tooltip(event.getItemStack(),event.getToolTip()));
         // Run after protection handlers and respect already-cancelled interactions.

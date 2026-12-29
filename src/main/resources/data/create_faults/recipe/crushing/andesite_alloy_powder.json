@@ -1,0 +1,10 @@
+{
+  "type": "create:crushing",
+  "ingredients": [
+    { "item": "create:andesite_alloy" }
+  ],
+  "processing_time": 150,
+  "results": [
+    { "id": "create_faults:andesite_alloy_powder" }
+  ]
+}

@@ -16,9 +16,16 @@ public abstract class RecipeApplierWearMixin {
     private static List<ItemStack> faults$inherit(Level level,ItemStack input,Recipe<?> recipe,boolean leftovers,Operation<List<ItemStack>> original) {
         // Processing recipes roll once per input and already decorate results at roll time.
         // Reprocessing their merged list would also decorate returned buckets and tools.
-        return MachineItems.withInputs(List.of(input.copyWithCount(1)),()->{
+        return MachineItems.withInputs(List.of(dev.createfaults.precision.MixtureProcessing.precisionFeed(recipe, input)),()->{
             var output=original.call(level,input,recipe,leftovers);
-            return recipe instanceof ProcessingRecipe<?,?> ? output : MachineItems.processResults(output);
+            if (recipe instanceof ProcessingRecipe<?,?>) return output;
+            var products = MachineItems.processResults(output);
+            if (!level.isClientSide && recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe
+                && products.stream().anyMatch(stack -> dev.createfaults.precision.Metallurgy.matches(input, stack))) {
+                int variation = level.random.nextInt(3) - 1;
+                products.replaceAll(stack -> dev.createfaults.precision.Metallurgy.smelt(input, stack, variation));
+            }
+            return products;
         });
     }
 }

@@ -80,7 +80,9 @@ public final class Precision {
         return current < 0 ? incoming : Math.min(current, incoming);
     }
 
-    private static Feed feed(List<ItemStack> inputs) {
+    private static Feed feed(List<ItemStack> inputs) { return feed(inputs, null); }
+
+    private static Feed feed(List<ItemStack> inputs, ItemStack machine) {
         int part = -1, bushing = -1;
         double fit = -1;
         for (var input : inputs) {
@@ -89,7 +91,8 @@ public final class Precision {
             if (p >= 0) part = weakest(part, p);
             if (input.is(CreateFaults.BUSHING.get())) bushing = weakest(bushing, Math.max(0, p));
             if (MaterialPurity.supports(input)) {
-                double score = MaterialPurity.score(input);
+                var selected = machine == null ? null : ByproductIngredient.role(machine, input);
+                double score = selected == null ? MaterialPurity.score(input) : MaterialPurity.impurities(input).get(selected) / 100d;
                 fit = fit < 0 ? score : Math.min(fit, score);
             }
             // An assembly may spend multiple stages on depots with no raw feed in sight.
@@ -109,12 +112,18 @@ public final class Precision {
         return feed(inputs).precision(machine);
     }
 
+    public static int machinePrecision(ItemStack output, List<ItemStack> inputs) {
+        return feed(inputs, output).precision(true);
+    }
+
     public static ItemStack part(ItemStack output, List<ItemStack> inputs) {
         if (AlloyPacking.applies(output, inputs)) return AlloyPacking.preserve(output, inputs);
         if (!output.is(PARTS) && !output.has(AllDataComponents.SEQUENCED_ASSEMBLY)) return output;
         var copy = output.copy();
         var feed = feed(inputs);
+        var effects = MaterialPurity.supports(copy) ? StockEffects.NONE : StockEffects.combine(copy, inputs);
         CustomData.update(DataComponents.CUSTOM_DATA, copy, tag -> {
+            effects.write(tag);
             tag.putInt(PART,feed.precision(false));
             if (copy.has(AllDataComponents.SEQUENCED_ASSEMBLY) && feed.fit >= 0) tag.putDouble(FIT,feed.fit);
             else tag.remove(FIT);
@@ -122,7 +131,9 @@ public final class Precision {
         return copy;
     }
 
-    public static void removeIntermediate(CompoundTag custom) { custom.remove(PART); custom.remove(FIT); }
+    public static void removeIntermediate(CompoundTag custom) {
+        custom.remove(PART); custom.remove(FIT); StockEffects.NONE.write(custom);
+    }
 
     /** Called only for completed pressing rolls, before Create merges stacks. */
     public static void awardPressOutput(List<ItemStack> results, List<ItemStack> inputs) {

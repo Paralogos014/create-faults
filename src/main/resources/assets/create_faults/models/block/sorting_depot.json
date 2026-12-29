@@ -1,0 +1,22 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#crate",
+    "band": "create_faults:block/band",
+    "iron": "create_faults:block/iron",
+    "crate": "create_faults:block/crate",
+    "ring": "create_faults:block/ring",
+    "intake": "create_faults:block/intake"
+  },
+  "elements": [
+    {"name":"Base","from":[0,0,0],"to":[16,2,16],"faces":{"north":{"uv":[0,0,16,2],"texture":"#band"},"south":{"uv":[0,0,16,2],"texture":"#band"},"west":{"uv":[0,0,16,2],"texture":"#band"},"east":{"uv":[0,0,16,2],"texture":"#band"},"up":{"uv":[0,0,16,16],"texture":"#iron"},"down":{"uv":[0,0,16,16],"texture":"#iron"}}},
+    {"name":"Drawer","from":[3,2,0],"to":[13,14,16],"faces":{"north":{"uv":[0,0,10,12],"texture":"#crate"},"south":{"uv":[0,0,10,12],"texture":"#crate"}}},
+    {"name":"Side drawer","from":[0,2,3],"to":[3,14,13],"faces":{"west":{"uv":[0,0,10,12],"texture":"#crate"},"east":{"uv":[0,0,10,12],"texture":"#crate"}}},
+    {"name":"Corner iron","from":[0,2,0],"to":[3,14,3],"faces":{"north":{"uv":[0,0,3,12],"texture":"#iron"},"south":{"uv":[0,0,3,12],"texture":"#iron"},"west":{"uv":[0,0,3,12],"texture":"#iron"},"east":{"uv":[0,0,3,12],"texture":"#iron"}}},
+    {"name":"Corner iron","from":[0,2,13],"to":[3,14,16],"faces":{"north":{"uv":[0,0,3,12],"texture":"#iron"},"south":{"uv":[0,0,3,12],"texture":"#iron"},"west":{"uv":[0,0,3,12],"texture":"#iron"},"east":{"uv":[0,0,3,12],"texture":"#iron"}}},
+    {"name":"Side drawer","from":[13,2,3],"to":[16,14,13],"faces":{"west":{"uv":[0,0,10,12],"texture":"#crate"},"east":{"uv":[0,0,10,12],"texture":"#crate"}}},
+    {"name":"Corner iron","from":[13,2,0],"to":[16,14,3],"faces":{"north":{"uv":[0,0,3,12],"texture":"#iron"},"south":{"uv":[0,0,3,12],"texture":"#iron"},"west":{"uv":[0,0,3,12],"texture":"#iron"},"east":{"uv":[0,0,3,12],"texture":"#iron"}}},
+    {"name":"Corner iron","from":[13,2,13],"to":[16,14,16],"faces":{"north":{"uv":[0,0,3,12],"texture":"#iron"},"south":{"uv":[0,0,3,12],"texture":"#iron"},"west":{"uv":[0,0,3,12],"texture":"#iron"},"east":{"uv":[0,0,3,12],"texture":"#iron"}}},
+    {"name":"Collector","from":[0,14,0],"to":[16,16,16],"faces":{"north":{"uv":[0,0,16,2],"texture":"#ring"},"south":{"uv":[0,0,16,2],"texture":"#ring"},"west":{"uv":[0,0,16,2],"texture":"#ring"},"east":{"uv":[0,0,16,2],"texture":"#ring"},"up":{"uv":[0,0,16,16],"texture":"#intake"},"down":{"uv":[0,0,16,16],"texture":"#iron"}}}
+  ]
+}

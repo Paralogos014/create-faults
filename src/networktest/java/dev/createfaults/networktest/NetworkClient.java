@@ -1,12 +1,22 @@
 package dev.createfaults.networktest;
 
 import com.simibubi.create.content.contraptions.AbstractContraptionEntity;
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
+import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.contraptions.sync.ContraptionInteractionPacket;
+import com.simibubi.create.content.kinetics.press.PressingRecipe;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import dev.createfaults.CreateFaults;
+import dev.createfaults.bag.Bags;
+import dev.createfaults.precision.MaterialPurity;
+import dev.createfaults.precision.Metallurgy;
 import dev.createfaults.integration.ContraptionWear;
 import dev.createfaults.integration.FaultBehaviour;
 import dev.createfaults.integration.MachineItems;
+import dev.createfaults.precision.MixtureCraft;
+import dev.createfaults.precision.MixtureProcessing;
+import dev.createfaults.precision.WorkshopPages;
 import dev.createfaults.workstation.StationMenu;
 import dev.createfaults.workstation.StationScreen;
 import net.minecraft.client.Minecraft;
@@ -18,6 +28,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
+import dev.createfaults.api.Minerals;
+import dev.createfaults.api.Mixtures;
+import java.util.List;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -39,6 +57,7 @@ public final class NetworkClient {
     public static void receive(VerificationPayload packet) {
         if (packet.data().getBoolean("reconnect") && !reconnected) {
             reconnected = true; reconnecting = true; probe = null; acknowledged = -1;
+            assetsVerified = false;
             Minecraft.getInstance().getConnection().getConnection().disconnect(net.minecraft.network.chat.Component.literal("Scripted reconnection test"));
             CreateFaults.LOGGER.info("NETWORK_CLIENT_RECONNECT_REQUESTED");
             return;
@@ -71,12 +90,46 @@ public final class NetworkClient {
         var part=mc.player.getInventory().getItem(2);
         if (!part.is(CreateFaults.BUSHING.get()) || dev.createfaults.precision.Precision.of(part)!=10
             || dev.createfaults.precision.MaterialPurity.get(part)!=100) return false;
-        return durability&&robustness&&precision&&workshopAssets(mc);
+        var ore=mc.player.getInventory().getItem(3);
+        if(dev.createfaults.precision.MaterialPurity.get(ore)!=70 || !dev.createfaults.precision.MaterialPurity.impurities(ore)
+                .equals(java.util.Map.of(dev.createfaults.api.Minerals.REDSTONE,30))) return false;
+        var stock=dev.createfaults.precision.StockEffects.read(MachineItems.snapshot(mc.player.getInventory().getItem(4)));
+        return durability && robustness && precision && stock.fraction()==30
+            && dev.createfaults.api.Minerals.REDSTONE.equals(stock.role()) && workshopAssets(mc);
     }
     private static boolean assetsVerified;
+    private static boolean bagMatches(Minecraft mc) {
+        var samples = mc.player.getInventory().getItem(33);
+        var products = mc.player.getInventory().getItem(34);
+        boolean first = mc.getUser().getName().equals("FaultsOne");
+        if (!samples.is(Bags.REINFORCED.get()) || !Bags.isProduct(products)
+            || Bags.automatic(samples) || Bags.automatic(products)
+            || Bags.total(samples) != (first ? 86 : 89) || Bags.total(products) != 24) return false;
+        var ore = Bags.lots(samples);
+        var metal = Bags.lots(products);
+        if (ore.size() != 4 || metal.size() != 2
+            || ore.stream().anyMatch(b -> !b.stack().is(Items.RAW_IRON))
+            || metal.stream().anyMatch(b -> !b.stack().is(Items.IRON_INGOT))
+            || ore.get(0).count() != (first ? 73 : 76) || ore.get(1).count() != 7
+            || ore.get(2).count() != 4 || ore.get(3).count() != 2
+            || ore.get(0).locked() != first || ore.get(1).locked() == first
+            || ore.get(2).locked() || ore.get(3).locked()
+            || MaterialPurity.get(ore.get(0).stack()) != 70 || MaterialPurity.get(ore.get(1).stack()) != 70
+            || MaterialPurity.share(ore.get(0).stack(), Minerals.COAL) != 30
+            || MaterialPurity.share(ore.get(1).stack(), Minerals.REDSTONE) != 30
+            || MaterialPurity.has(ore.get(2).stack()) || !MaterialPurity.has(ore.get(3).stack())
+            || MaterialPurity.get(ore.get(3).stack()) != 60) return false;
+        return metal.get(0).locked() != first && metal.get(1).locked() == first
+            && metal.get(0).count() == 11 && metal.get(1).count() == 13
+            && MaterialPurity.share(metal.get(0).stack(), Minerals.COAL) == 10
+            && MaterialPurity.share(metal.get(1).stack(), Minerals.DIAMOND) == 5
+            && metal.stream().allMatch(b -> Metallurgy.grade(b.stack()) == Metallurgy.Grade.MEDIUM)
+            && Bags.extract(samples, first ? 0 : 1, 1, true).isEmpty()
+            && Bags.extract(products, first ? 1 : 0, 1, true).isEmpty();
+    }
     private static int viewTicks;
     private static boolean originalHideGui;
-    private static int dialTicks, panel, panelTicks;
+    private static int dialTicks, panel, panelTicks, panelReady;
     private static boolean plotChecked;
     private static boolean opening, adjusted;
     private static void capture(Minecraft mc, String name) {
@@ -108,7 +161,7 @@ public final class NetworkClient {
 
     // Use the normal camera ray cast, station interaction, screen buttons and server menu data.
     private static boolean verifyControls(Minecraft mc, BlockPos press) {
-        if (panel==2) return true;
+        if (panel==2) return verifyBagControls(mc,press);
         if (viewTicks<43 || mc.getOverlay()!=null || !checkProjection(mc)) return false;
         mc.getToasts().clear();
         boolean first=mc.getUser().getName().equals("FaultsOne");
@@ -133,7 +186,8 @@ public final class NetworkClient {
         boolean blend=panel==1;
         if(!opening) {
             if(mc.screen!=null) return false;
-            mc.player.getInventory().selected=3;
+            mc.player.getInventory().selected=6; // Slot 5 holds the 50/50 coal sample.
+            if (!mc.player.getMainHandItem().isEmpty()) throw new AssertionError("Station interaction needs an empty hand");
             BlockPos target=press.offset(panel+1,0,5);
             mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(target.getCenter().add(0,0,-.4375),Direction.NORTH,target,false));
@@ -144,8 +198,12 @@ public final class NetworkClient {
             || menu.blender()!=blend || menu.setting()<=0) return false;
         if(!adjusted && first) {
             int x=(screen.width-212)/2, y=(screen.height-228)/2;
+            // Setting packets can arrive between two client ticks before the next render.
+            // Wait until the minus key has rendered its enabled state for the synced setting.
+            int at=x+(blend?55:26);
+            if (++panelReady < 3 || screen.children().stream().noneMatch(c ->
+                c instanceof net.minecraft.client.gui.components.Button b && b.active && b.isMouseOver(at,y+33))) return false;
             for(int i=0;i<(blend?2:1);i++) {
-                int at=x+(blend?55:26);
                 screen.mouseClicked(at,y+33,0);
                 screen.mouseReleased(at,y+33,0);
             }
@@ -180,10 +238,89 @@ public final class NetworkClient {
             mc.player.getInventory().selected=0;
             mc.options.hideGui=originalHideGui;
             opening=adjusted=false;
+            panelReady=0;
             panelTicks=0;
             panel++;
         }
-        return panel==2;
+        return false;
+    }
+    private static int bagStage, bagTicks;
+    private static void click(net.minecraft.client.gui.screens.Screen screen, int x, int y) {
+        screen.mouseClicked(x,y,0);
+        screen.mouseReleased(x,y,0);
+    }
+
+    // Drive both real menus and their packets. Use separate stock so the rejoin checks stay independent.
+    private static boolean verifyBagControls(Minecraft mc, BlockPos press) {
+        var inventory=mc.player.getInventory();
+        var bag=inventory.getItem(7);
+        switch (bagStage) {
+            case 0 -> {
+                if (mc.screen!=null || !Bags.isProduct(bag)) return false;
+                inventory.selected=7;
+                mc.gameMode.useItem(mc.player,InteractionHand.MAIN_HAND);
+            }
+            case 1,2,3 -> {
+                if (!(mc.screen instanceof dev.createfaults.bag.BagScreen screen) || Bags.batchCount(bag)!=3) return false;
+                if (++bagTicks<6) return false;
+                int x=(screen.width-292)/2, y=(screen.height-222)/2;
+                if (bagStage==1) click(screen,x+238,y+62);
+                else {
+                    if (bagStage==3 && !Bags.lots(bag).getFirst().locked()) return false;
+                    if (bagStage==3) capture(mc,"product-bag");
+                    click(screen,x+256,y+63);
+                }
+            }
+            case 4 -> {
+                if (Bags.lots(bag).getFirst().locked()) return false;
+                mc.player.closeContainer();
+                inventory.selected=6;
+            }
+            case 5 -> {
+                if (mc.screen!=null) return false;
+                var target=press.offset(-1,0,5);
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
+                    new BlockHitResult(target.getCenter().add(0,0,-.5),Direction.NORTH,target,false));
+            }
+            case 6 -> {
+                if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.CraftingScreen table)) return false;
+                click(table,table.getGuiLeft()+143,table.getGuiTop()+15);
+            }
+            case 7 -> {
+                if (!(mc.screen instanceof dev.createfaults.feeding.FeedScreen screen)) return false;
+                for(var element : screen.children()) if(element instanceof net.minecraft.client.gui.components.EditBox box)
+                    box.setValue("minecraft:bucket");
+                click(screen,(screen.width-302)/2+54,(screen.height-220)/2+54);
+            }
+            case 8 -> {
+                if (!(mc.screen instanceof dev.createfaults.feeding.FeedScreen screen)) return false;
+                var confirm=screen.children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.Button b
+                    && b.getWidth()==85 && b.active).findFirst();
+                if(confirm.isEmpty() || ++bagTicks<5) return false;
+                capture(mc,"auto-fill");
+                click(screen,(screen.width-302)/2+187,(screen.height-220)/2+196);
+            }
+            case 9 -> {
+                if (!(mc.screen instanceof net.minecraft.client.gui.screens.inventory.CraftingScreen table)) return false;
+                var menu=table.getMenu();
+                if (!menu.getSlot(0).getItem().is(Items.BUCKET) || Bags.total(bag)!=0) return false;
+                var grades=java.util.stream.IntStream.rangeClosed(1,9).mapToObj(i->menu.getSlot(i).getItem())
+                    .filter(it->it.is(Items.IRON_INGOT)).map(MaterialPurity::get).sorted().toList();
+                if(!grades.equals(List.of(61,62,63))) throw new AssertionError("Unexpected bag grades "+grades);
+                mc.gameMode.handleInventoryMouseClick(menu.containerId,0,0,net.minecraft.world.inventory.ClickType.QUICK_MOVE,mc.player);
+            }
+            case 10 -> {
+                if(inventory.countItem(Items.BUCKET)!=1 || Bags.total(bag)!=0) return false;
+                mc.player.closeContainer();
+                inventory.selected=0;
+                CreateFaults.LOGGER.info("NETWORK_BAG_CRAFT_CLIENT_PASSED bucket=1 grades=61,62,63 lockRoundTrip=true");
+            }
+            default -> { return true; }
+        }
+        bagTicks=0;
+        bagStage++;
+        CreateFaults.LOGGER.info("NETWORK_BAG_MENU stage={}",bagStage);
+        return false;
     }
     private static void verifyStations(Minecraft mc, BlockPos press) {
         if(viewTicks>=43 || mc.screen!=null || mc.getOverlay()!=null) return;
@@ -201,22 +338,83 @@ public final class NetworkClient {
         }
         if(++viewTicks>=43) mc.options.hideGui=originalHideGui;
     }
+    private static boolean automaticRecipes(Minecraft mc, ItemStack coal) {
+        var level = mc.level;
+        var sample = coal.copyWithCount(1);
+        var grid = CraftingInput.of(3, 2, List.of(
+            new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.IRON_NUGGET), new ItemStack(Items.IRON_NUGGET),
+            sample.copy(), AllItems.ANDESITE_ALLOY.asStack(), sample.copy()));
+        var craft = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level);
+        if (craft.isEmpty() || !(craft.get().value() instanceof MixtureCraft recipe)) return false;
+        var brackets = recipe.assemble(grid, level.registryAccess());
+        if (!brackets.is(AllBlocks.METAL_BRACKET.asItem()) || brackets.getCount() != 2
+            || recipe.getRemainingItems(grid).stream().anyMatch(stack -> !stack.isEmpty())) return false;
+
+        var input = new SingleRecipeInput(sample.copy());
+        var press = AllRecipeTypes.PRESSING.<SingleRecipeInput, PressingRecipe>find(input, level);
+        if (press.isEmpty() || !MixtureProcessing.isSubstitute(press.get().value())) return false;
+        var pressing = press.get().value();
+        if (!pressing.matches(input, level) || pressing.matches(new SingleRecipeInput(new ItemStack(Items.COAL)), level))
+            return false;
+        var sheet = pressing.assemble(input, level.registryAccess());
+        if (!sheet.is(AllItems.IRON_SHEET.asItem()) || sheet.getCount() != 1
+            || Mixtures.share(sheet, Minerals.IRON) != 50 || Mixtures.share(sheet, Minerals.COAL) != 50
+            || !ItemStack.matches(input.item(), sample) || !ItemStack.matches(grid.getItem(3), sample)
+            || !ItemStack.matches(grid.getItem(5), sample)) return false;
+        CreateFaults.LOGGER.info("FAULTS_AUTO_MIXTURES_CLIENT_PASSED player={} lang={} brackets={} iron_sheet={} sheet_coal={}",
+            mc.getUser().getName(), mc.getLanguageManager().getSelected(), brackets.getCount(),
+            Mixtures.share(sheet, Minerals.IRON), Mixtures.share(sheet, Minerals.COAL));
+        return true;
+    }
+
     private static boolean workshopAssets(Minecraft mc) {
         if(assetsVerified) return true;
         var tab=CreateFaults.WORKSHOP.get();
         tab.buildContents(new net.minecraft.world.item.CreativeModeTab.ItemDisplayParameters(
             mc.level.enabledFeatures(),true,mc.level.registryAccess()));
         var items=tab.getDisplayItems();
-        if(items.size()<6) return false;
+        if(items.size()<12 || items.stream().noneMatch(s -> s.is(CreateFaults.CHARGE.get()))) return false;
+        if (items.stream().filter(Bags::isBag).count() != 3 || !bagMatches(mc)) return false;
         for(var entry:items) {
             if (mc.getItemRenderer().getModel(entry,mc.level,mc.player,0)==mc.getModelManager().getMissingModel()
                 || !net.minecraft.client.resources.language.I18n.exists(entry.getDescriptionId())) return false;
         }
-        for(int i=1;i<=8;i++) {
-            var page=net.minecraft.network.chat.Component.translatable("create_faults.manual."+i);
-            if(mc.font.split(page,114).size()>14 || page.getString().contains("create_faults.manual.")) return false;
+        var coal = mc.player.getInventory().getItem(5);
+        if (!coal.is(Items.COAL) || Mixtures.share(coal,Minerals.IRON)!=50
+            || Mixtures.share(coal,Minerals.COAL)!=50 || coal.getBurnTime(RecipeType.SMELTING)!=400) return false;
+        var input = new SingleRecipeInput(coal);
+        var recipes = mc.level.getRecipeManager();
+        var smelt = recipes.getRecipeFor(RecipeType.SMELTING,input,mc.level);
+        if (smelt.isEmpty()) return false;
+        var ingot = smelt.get().value().assemble(input,mc.level.registryAccess());
+        if (!ingot.is(Items.IRON_INGOT) || Mixtures.share(ingot,Minerals.COAL)!=25) return false;
+        var grid = CraftingInput.of(1,2,List.of(ingot,new ItemStack(Items.STICK)));
+        var craft = recipes.getRecipeFor(RecipeType.CRAFTING,grid,mc.level);
+        if (craft.isEmpty()) return false;
+        var torches = craft.get().value().assemble(grid,mc.level.registryAccess());
+        if (!torches.is(Items.TORCH) || torches.getCount()!=1) return false;
+        var lines=coal.getTooltipLines(net.minecraft.world.item.Item.TooltipContext.of(mc.level),mc.player,
+            net.minecraft.world.item.TooltipFlag.Default.NORMAL);
+        for (String key : List.of("burn","smelt","crafting")) {
+            var id="create_faults.assay."+key;
+            if (!net.minecraft.client.resources.language.I18n.exists(id) || lines.stream().noneMatch(line ->
+                line.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                    && t.getKey().equals(id))) return false;
         }
-        CreateFaults.LOGGER.info("FAULTS_WORKSHOP_CLIENT_PASSED items={} pages=8 precision=10 purity=100",items.size());
+        for(int i=1;i<=WorkshopPages.COUNT;i++) {
+            var page=net.minecraft.network.chat.Component.translatable("create_faults.manual."+i);
+            int rows = mc.font.split(page,114).size();
+            if(rows>14 || page.getString().contains("create_faults.manual.")) {
+                CreateFaults.LOGGER.error("FAULTS_WORKSHOP_PAGE_FAILED lang={} page={} rows={}",
+                    mc.getLanguageManager().getSelected(), i, rows);
+                return false;
+            }
+        }
+        if (!automaticRecipes(mc, coal)) return false;
+        CreateFaults.LOGGER.info("NETWORK_BAGS_CLIENT_PASSED player={} rejoin={} oreLots=4 metalLots=2 locks=2",
+            mc.getUser().getName(), reconnected);
+        CreateFaults.LOGGER.info("FAULTS_WORKSHOP_CLIENT_PASSED items={} pages={} precision=10 purity=100 iron=70 redstone=30 substitute=30 coal=50 fuel=400 smelt_coal=25 torches=1 brackets=2 iron_sheet=50 sheet_coal=50",
+            items.size(),WorkshopPages.COUNT);
         return assetsVerified=true;
     }
     @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
@@ -269,7 +467,12 @@ public final class NetworkClient {
         if (probe.phase()<=1) passed &= verifyControls(mc,block);
         if (passed || System.currentTimeMillis() > deadline) {
             var data = new CompoundTag(); data.putBoolean("passed", passed);
+            data.putBoolean("bags", bagMatches(mc));
             data.putString("workshop",viewTicks+"/"+dialTicks+"/"+panel+"/"+panelTicks+" "+mc.screen);
+            if (mc.player.containerMenu instanceof StationMenu menu)
+                data.putString("panel", "adjusted="+adjusted+" setting="+menu.setting()+" signal="+menu.redstoneControl()
+                    +" effective="+menu.effectiveSetting()+" target="+menu.targetPurity()+" inputs="+menu.getSlot(0).getItem()
+                    +","+menu.getSlot(1).getItem());
             data.putString("held",mc.player.getMainHandItem().toString());
             data.putDouble("distance",mc.player.getEyePosition().distanceTo(Vec3.atCenterOf(block)));
             data.put("craftedItem",MachineItems.snapshot(mc.player.getInventory().getItem(1)));

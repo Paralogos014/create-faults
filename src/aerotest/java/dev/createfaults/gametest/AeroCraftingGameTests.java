@@ -20,6 +20,23 @@ import java.util.List;
 @PrefixGameTestTemplate(false)
 public final class AeroCraftingGameTests {
     @GameTest(template="empty",timeoutTicks=30)
+    public static void flightMachinesGradeRealMetalAndIgnoreSubstitutes(GameTestHelper h) {
+        for (String id : List.of("aeronautics:propeller_bearing","simulated:auger_shaft","offroad:wheel_mount",
+            "simulated:rope_winch","offroad:rockcutting_wheel","aeronautics:steam_vent")) {
+            var machine = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(id)));
+            int coal=id.endsWith("winch")?5:id.endsWith("wheel")?15:10;
+            boolean vent=id.endsWith("vent");
+            var feed=vent ? dev.createfaults.precision.MaterialPurity.set(new ItemStack(Items.COPPER_BLOCK),95)
+                : dev.createfaults.precision.MaterialPurity.set(com.simibubi.create.AllItems.IRON_SHEET.asStack(),100-coal,
+                    java.util.Map.of(dev.createfaults.api.Minerals.COAL,coal));
+            var item=MachineItems.craft(machine,List.of(feed));
+            var effects=dev.createfaults.precision.StockEffects.read(MachineItems.snapshot(item));
+            h.assertTrue(effects.life()==(vent?60:coal==5?40:coal==15?140:80), "Missing machine preference " + id + " " + effects);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="empty",timeoutTicks=30)
     public static void aircraftSuiteItemsUseOwnFixedRobustnessAndInheritedWear(GameTestHelper h) {
         var input=AllBlocks.SHAFT.asStack();MachineItems.initialize(input);
         var state=MachineItems.snapshot(input);state.putDouble("durability",state.getDouble("maximum")*.7);

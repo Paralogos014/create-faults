@@ -8,6 +8,7 @@ import dev.createfaults.api.FaultApi;
 import dev.createfaults.data.FaultProfiles;
 import dev.createfaults.precision.MaterialPurity;
 import dev.createfaults.precision.Precision;
+import dev.createfaults.precision.StockEffects;
 import dev.createfaults.core.PrecisionRules;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -62,7 +63,7 @@ public final class MachineItems {
         }
         return state;
     }
-    private static CompoundTag fresh(ItemStack output, int precision) {
+    private static CompoundTag fresh(ItemStack output, int precision, StockEffects effects) {
         var block = block(output);
         var parent = output.getOrDefault(DataComponents.BLOCK_ENTITY_DATA, CustomData.EMPTY).copyTag();
         var quality = parent.getCompound(FaultBehaviour.QUALITY);
@@ -75,13 +76,15 @@ public final class MachineItems {
             double fixed = quality.getDouble("precision");
             if (fixed >= 0 && fixed <= 100 && fixed == Math.rint(fixed)) precision = (int)fixed;
         }
-        double maximum=Math.clamp(r.maximum()*PrecisionRules.lifetime(precision),1,1e12);
-        double robustness=Math.clamp(r.robustness()*PrecisionRules.robustness(precision),.01,1e6);
+        precision = Math.min(precision, effects.fraction());
+        double maximum=Math.clamp(r.maximum()*PrecisionRules.lifetime(precision)*effects.lifetime(),1,1e12);
+        double robustness=Math.clamp(r.robustness()*PrecisionRules.robustness(precision)*effects.robustness(),.01,1e6);
+        effects.write(state);
         state.putInt("version",2); state.putInt("precision",precision);
         state.putDouble("maximum",maximum); state.putDouble("durability",maximum);
         state.putDouble("robustness",robustness); state.putBoolean("jammed",false); state.putInt("grace",0);
         state.putString("material",r.material().toString()); state.putString("process",r.process().toString());
-        state.putString("scrap",r.scrap().toString()); state.putInt("scrap_count",r.scrapCount());
+        state.putString("scrap",r.scrap().toString()); state.putInt("scrap_count",effects.role()==null ? r.scrapCount() : 0);
         var p=r.policy(); var policy=new CompoundTag();
         policy.putDouble("passive",p.passivePerSecond()); policy.putDouble("working",p.workingPerSecond());
         policy.putDouble("critical",p.criticalRatio()); policy.putDouble("efficiency",p.minimumEfficiency());
@@ -101,7 +104,7 @@ public final class MachineItems {
     public static void initialize(ItemStack stack) {
         if (!snapshot(stack).isEmpty()) return;
         type(stack).ifPresent(id -> {
-            if (FaultProfiles.machine(block(stack)).enabled()) store(stack,id,fresh(stack,Precision.reference(block(stack))));
+            if (FaultProfiles.machine(block(stack)).enabled()) store(stack,id,fresh(stack,Precision.reference(block(stack)),StockEffects.NONE));
         });
     }
     public static List<ItemStack> inputs(RecipeInput input) {
@@ -110,8 +113,21 @@ public final class MachineItems {
         return items;
     }
     public static ItemStack craft(ItemStack result, RecipeInput input) { return craft(result,inputs(input)); }
+    // Cosmetic changes and the reversible auger swap do not constitute a new machine.
+    private static boolean sameMachine(ItemStack result, ItemStack input) {
+        var out = BuiltInRegistries.ITEM.getKey(result.getItem());
+        var in = BuiltInRegistries.ITEM.getKey(input.getItem());
+        if (!out.getNamespace().equals(in.getNamespace())) return false;
+        if (out.getNamespace().equals("create"))
+            return out.getPath().endsWith("_valve_handle") && in.getPath().endsWith("_valve_handle");
+        if (!out.getNamespace().equals("simulated")) return false;
+        if (out.getPath().endsWith("_portable_engine")) return in.getPath().endsWith("_portable_engine");
+        return out.getPath().equals("auger_shaft") && in.getPath().equals("auger_cog")
+            || out.getPath().equals("auger_cog") && in.getPath().equals("auger_shaft");
+    }
     public static ItemStack craft(ItemStack result, List<ItemStack> inputs) {
         if (result==null || result.isEmpty()) return result;
+        if (dev.createfaults.precision.BatchPacking.conflicts(result, inputs)) return ItemStack.EMPTY;
         result=MaterialPurity.transfer(result,inputs);
         var type=type(result);
         boolean intermediate=result.has(AllDataComponents.SEQUENCED_ASSEMBLY);
@@ -128,7 +144,17 @@ public final class MachineItems {
             }
             return output;
         }
-        var state=fresh(output,Precision.calculate(inputs,true));
+        if (!weakest.isEmpty() && output.getCount() == 1) {
+            for (var input : inputs) {
+                if (input.isEmpty() || !sameMachine(output,input)) continue;
+                var state = snapshot(input);
+                if (state.isEmpty() || !state.equals(weakest)) continue;
+                store(output,type.get(),state);
+                return output;
+            }
+        }
+        var effects=dev.createfaults.precision.MaterialPreferences.apply(output,inputs);
+        var state=fresh(output,Precision.machinePrecision(output,inputs),effects);
         if(!weakest.isEmpty()) {
             if(!FaultBehaviour.validSnapshot(weakest)) state=weakest.copy();
             else {
@@ -180,13 +206,19 @@ public final class MachineItems {
         return ratio>=.5?0x63C174:ratio>.2?0xE2B64D:0xD97645;
     }
     public static void tooltip(ItemStack stack,List<Component> lines) {
+        dev.createfaults.precision.MaterialPreferences.describe(stack, lines);
         var state=snapshot(stack);
-        if(state.isEmpty()) { Precision.describe(lines,stack,Precision.of(stack)); return; }
+        if(state.isEmpty()) {
+            Precision.describe(lines,stack,Precision.of(stack));
+            if(!MaterialPurity.supports(stack)) StockEffects.of(stack).describe(lines);
+            return;
+        }
         if(!FaultBehaviour.validSnapshot(state)) {lines.add(Component.translatable("create_faults.status.invalid_data").withStyle(ChatFormatting.RED));return;}
         double ratio=state.getDouble("durability")/state.getDouble("maximum");
         lines.add(Component.translatable("create_faults.item.durability",format(state.getDouble("durability")),format(state.getDouble("maximum")),format(ratio*100)).withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("create_faults.goggles.robustness",format(state.getDouble("robustness"))).withStyle(ChatFormatting.GRAY));
         Precision.describe(lines,stack,Precision.of(stack));
+        StockEffects.read(state).describe(lines);
         if(state.getBoolean("jammed")) lines.add(Component.translatable("create_faults.status.jammed").withStyle(ChatFormatting.RED));
     }
     private static String format(double value) { return String.format(Locale.ROOT,"%.1f",value); }

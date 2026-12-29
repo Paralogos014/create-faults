@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["SI"],
+  "key": {
+    "S": {"item": "minecraft:echo_shard"},
+    "I": {"tag": "c:ingots/iron"}
+  },
+  "result": {"id": "minecraft:heart_pottery_sherd", "count": 6}
+}

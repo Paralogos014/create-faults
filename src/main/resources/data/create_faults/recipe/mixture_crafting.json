@@ -1,0 +1,5 @@
+{
+  "type": "create_faults:mixture_crafting",
+  "automatic": true,
+  "exclude_recipes": []
+}

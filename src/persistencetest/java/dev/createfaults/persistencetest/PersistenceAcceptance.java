@@ -86,7 +86,8 @@ public final class PersistenceAcceptance {
     }
 
     @SubscribeEvent public static void start(ServerStartedEvent event) {
-        if (System.getProperty("faults.persistencePhase") == null) return;
+        if (System.getProperty("faults.persistencePhase") == null || PHASE.startsWith("mineral_")
+            || PHASE.startsWith("player_probe_") || PHASE.equals("load_test")) return;
         level = event.getServer().overworld();
         try {
             if (seedPhase()) {
@@ -117,6 +118,7 @@ public final class PersistenceAcceptance {
                     level.setBlockAndUpdate(BEARING.above(2).east(i), Blocks.SLIME_BLOCK.defaultBlockState());
                 }
                 if (!PHASE.startsWith("preset_")) StationRecovery.seed(level, BASE, false);
+                if (!PHASE.startsWith("preset_")) WorkshopRecovery.seed(level, BASE, false);
                 if (ModList.get().isLoaded("aeronautics")) assembleSable();
                 if (PHASE.equals("preset_seed")) {
                     level.setBlockAndUpdate(MIXER,dev.createfaults.workstation.Workstations.BLENDER.get().defaultBlockState());
@@ -156,10 +158,12 @@ public final class PersistenceAcceptance {
                         for (BlockPos pos : List.of(origin.east(), origin.east(2), origin.east(2).south()))
                             check(!(level.getBlockEntity(pos) instanceof dev.createfaults.workstation.MaterialStationEntity),
                                 "Truncated file unexpectedly retained a station at " + pos);
+                        if (manifest.contains("workshop")) WorkshopRecovery.verifyDamage(level, origin);
                         CreateFaults.LOGGER.info("FAULTS_STATION_DAMAGE_OBSERVED phase={} missing=3", PHASE);
                         throw new AssertionError("Storage damage removed the complete station group");
                     }
                     StationRecovery.verify(level, manifest);
+                    WorkshopRecovery.verify(level, manifest);
                 }
                 if(manifest.contains("crafted_item")) {
                     force(ITEM_CHEST);
@@ -230,17 +234,20 @@ public final class PersistenceAcceptance {
             var entity = bearing.getMovedContraption();
             if (entity == null) {
                 if (ticks >= 300 && PHASE.equals("probe_entities")) {
+                    if (manifest.contains("workshop")) WorkshopRecovery.lostDrop(level);
                     check(!entityVerified && level.getEntity(contraptionId) == null,
                         "Entity survived truncation but did not tick");
                     CreateFaults.LOGGER.info("FAULTS_ENTITY_DAMAGE_OBSERVED phase={} uuid={}", PHASE, contraptionId);
                 }
                 check(ticks < 300, "Native entity did not attach to its bearing after load"); return;
             }
+            if (!PHASE.startsWith("preset_")) WorkshopRecovery.collect(level);
             if (seedPhase() || PHASE.startsWith("arm_")) {
                 contraptionId = entity.getUUID();
                 for (var entry : blocks.entrySet()) condition(fault(level, entry.getValue()), Integer.parseInt(entry.getKey().substring(entry.getKey().lastIndexOf('_') + 1)));
                 for (int i = 0; i < PARTS.length; i++) condition(ContraptionWear.of(entity).get(PARTS[i]), i);
                 if (!PHASE.startsWith("preset_")) StationRecovery.arm(level);
+                if (!PHASE.startsWith("preset_")) WorkshopRecovery.prime(level);
                 // Halt immediately: the entity save hook must flush even without another entity tick.
             } else {
                 check(entityVerified && contraptionId.equals(entity.getUUID()), "Native UUID or on-disk state not verified");
@@ -308,6 +315,7 @@ public final class PersistenceAcceptance {
         next.putUUID("contraption", contraptionId);
         if (subLevelId != null) next.putUUID("sublevel", subLevelId);
         if (!PHASE.startsWith("preset_")) StationRecovery.capture(level, next);
+        if (!PHASE.startsWith("preset_")) WorkshopRecovery.capture(level, next);
         var records = new CompoundTag();
         for (var entry : blocks.entrySet()) {
             var record = new CompoundTag();
@@ -334,6 +342,7 @@ public final class PersistenceAcceptance {
         fault.restoreSnapshot(state);
     }
     private static void recordDirty(CompoundTag committed) throws java.io.IOException {
+        WorkshopRecovery.dirty(level);
         var unsaved = capture();
         check(!unsaved.getCompound("native_2").equals(committed.getCompound("native_2")), "Uncommitted native state did not change");
         var previous = committed.getCompound("stations");
@@ -432,5 +441,6 @@ public final class PersistenceAcceptance {
             new Class<?>[]{type("sublevel.ServerSubLevel"), type("api.sublevel.ticket.SubLevelLoadingTicketType"), Object.class}, body, ticket, Unit.INSTANCE);
         for (int i = 0; i < 3; i++) blocks.put("sable_" + i, center.above(i));
         if (!PHASE.startsWith("preset_")) StationRecovery.seed(level, center, true);
+        if (!PHASE.startsWith("preset_")) WorkshopRecovery.seed(level, center, true);
     }
 }

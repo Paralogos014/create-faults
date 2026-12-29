@@ -11,6 +11,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class SingleInputRecipeWearMixin {
     @Inject(method="assemble(Lnet/minecraft/world/item/crafting/SingleRecipeInput;Lnet/minecraft/core/HolderLookup$Provider;)Lnet/minecraft/world/item/ItemStack;",at=@At("RETURN"),cancellable=true)
     private void faults$inherit(SingleRecipeInput input,HolderLookup.Provider lookup,CallbackInfoReturnable<ItemStack> cir) {
-        cir.setReturnValue(MachineItems.craft(cir.getReturnValue(),input));
+        var result = MachineItems.craft(cir.getReturnValue(),input);
+        cir.setReturnValue((Object)this instanceof SmeltingRecipe || (Object)this instanceof BlastingRecipe
+            ? dev.createfaults.precision.Metallurgy.smelt(input.item(), result, 0) : result);
     }
 }

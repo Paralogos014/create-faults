@@ -3,6 +3,7 @@ package dev.createfaults.workstation;
 /** The smallest whole-item batch for a panel setting. */
 public record StationBatch(int left, int right) {
     static final StationBatch REFINE = new StationBatch(1, 0);
+    static final StationBatch CHARGE = new StationBatch(5, 1);
 
     public static StationBatch blend(int setting) {
         int tenths = Math.clamp(setting, 1, 9);

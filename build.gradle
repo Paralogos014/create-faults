@@ -142,11 +142,15 @@ tasks.register('verifyReleaseJar') {
         new java.util.zip.ZipFile(tasks.named('jar').get().archiveFile.get().asFile).withCloseable { archive ->
             def leaked = archive.stream().filter { entry ->
                 entry.name.startsWith('dev/createfaults/gametest/') ||
+                    entry.name.endsWith('GameTests.class') ||
                     entry.name.startsWith('dev/createfaults/smoke/') ||
                     entry.name.startsWith('dev/createfaults/networktest/') ||
                     entry.name.startsWith('dev/createfaults/persistencetest/') ||
                     entry.name.startsWith('dev/createfaults/balancestudy/') ||
+                    entry.name.startsWith('data/mixture_fixture/') ||
+                    entry.name == 'data/c/tags/item/ingots/iron.json' ||
                     entry.name == 'create_faults.persistence.mixins.json' ||
+                    entry.name == 'create_faults.control.mixins.json' ||
                     entry.name.startsWith('data/create_faults/structure/') || entry.name.startsWith('data/create_faults_network/') || entry.name.startsWith('data/create_faults_race/') || entry.name.startsWith('data/create_faults_crafting/')
             }.map { it.name }.toList()
             if (!leaked.empty) throw new GradleException("Test content in release jar: ${leaked}")
@@ -181,7 +185,8 @@ tasks.register('runBalanceStudy', JavaExec) {
 }
 tasks.named('wrapper', Wrapper) { gradleVersion = '9.2.1' }
 
-// Carry the project license with the distributable, including nested components.
+// Ship the license and third-party acknowledgements in both archives.
 tasks.withType(Jar).configureEach {
     from(rootProject.file('LICENSE')) { into 'META-INF' }
+    from(rootProject.file('THIRD_PARTY.md')) { into 'META-INF' }
 }

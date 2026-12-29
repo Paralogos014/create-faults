@@ -1,0 +1,36 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "aeronautics"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "aeronautics:propeller_bearing"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": {
+      "tag": "minecraft:wooden_slabs"
+    },
+    "B": {
+      "item": "create:brass_casing"
+    },
+    "S": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    }
+  },
+  "pattern": [
+    " A ",
+    " S ",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeronautics:propeller_bearing"
+  }
+}

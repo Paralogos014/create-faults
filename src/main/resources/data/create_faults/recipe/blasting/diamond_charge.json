@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "ingredient": {
+    "item": "create_faults:diamond_charge"
+  },
+  "result": {
+    "id": "minecraft:iron_ingot"
+  },
+  "experience": 0,
+  "cookingtime": 100
+}

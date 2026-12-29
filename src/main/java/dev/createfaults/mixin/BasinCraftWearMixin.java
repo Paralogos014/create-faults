@@ -7,6 +7,7 @@ import com.simibubi.create.content.processing.basin.BasinRecipe;
 import com.simibubi.create.foundation.recipe.DummyCraftingContainer;
 import net.neoforged.neoforge.items.IItemHandler;
 import dev.createfaults.integration.MachineItems;
+import dev.createfaults.precision.ByproductIngredient;
 import dev.createfaults.precision.RoughMixingRecipe;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.util.RandomSource;
@@ -21,11 +22,33 @@ import java.util.ArrayList;
 
 @Mixin(value=BasinRecipe.class,remap=false)
 public abstract class BasinCraftWearMixin {
+    // Create's first pass computes the exact consumed counts. Cancel here before its second pass extracts.
+    @Inject(method="apply(Lcom/simibubi/create/content/processing/basin/BasinBlockEntity;Lnet/minecraft/world/item/crafting/Recipe;Z)Z",
+        at=@At(value="INVOKE", target="Lcom/simibubi/create/content/processing/basin/BasinBlockEntity;acceptOutputs(Ljava/util/List;Ljava/util/List;Z)Z"),
+        cancellable=true)
+    private static void faults$storage(BasinBlockEntity basin, Recipe<?> recipe, boolean simulate, CallbackInfoReturnable<Boolean> cir,
+                                       @Share("faults$ingredients") LocalRef<List<ItemStack>> captured) {
+        if (captured.get() != null && captured.get().size() >= 2 && basin.getLevel() != null
+            && dev.createfaults.precision.BatchPacking.conflicts(recipe.getResultItem(basin.getLevel().registryAccess()), captured.get()))
+            cir.setReturnValue(false);
+    }
     @Inject(method="apply(Lcom/simibubi/create/content/processing/basin/BasinBlockEntity;Lnet/minecraft/world/item/crafting/Recipe;Z)Z",
         at=@At("HEAD"), cancellable=true)
     private static void faults$validateBatch(BasinBlockEntity basin, Recipe<?> recipe, boolean simulate,
                                              CallbackInfoReturnable<Boolean> cir) {
         if (recipe instanceof RoughMixingRecipe blend && !blend.stillMatches(basin)) cir.setReturnValue(false);
+        // Prefer native dust or plate even if it arrived after the mixer cached an alternative.
+        if (!(recipe instanceof ShapelessRecipe shapeless)) return;
+        for (var ingredient : shapeless.getIngredients()) {
+            if (!ingredient.isCustom() || !(ingredient.getCustomIngredient() instanceof ByproductIngredient substitute)) continue;
+            var stock = basin.getInputInventory();
+            for (int i = 0; i < stock.getSlots(); i++) {
+                if (substitute.isOriginal(stock.getStackInSlot(i)) && !stock.extractItem(i, 1, true).isEmpty()) {
+                    cir.setReturnValue(false);
+                    return;
+                }
+            }
+        }
     }
 
     @WrapOperation(method="apply(Lcom/simibubi/create/content/processing/basin/BasinBlockEntity;Lnet/minecraft/world/item/crafting/Recipe;Z)Z",at=@At(value="NEW",target="com/simibubi/create/foundation/recipe/DummyCraftingContainer"))

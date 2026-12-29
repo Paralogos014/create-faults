@@ -1,6 +1,7 @@
 package dev.createfaults.workstation;
 
 import dev.createfaults.precision.MaterialPurity;
+import dev.createfaults.precision.BlendComposition;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -40,12 +41,11 @@ public final class StationMenu extends AbstractContainerMenu {
             int lane = i;
             addSlot(new SlotItemHandler(handler,i,xs[i],61) {
                 @Override public boolean mayPlace(ItemStack stack) {
-                    if (!input || !MaterialPurity.supports(stack)) return false;
+                    if (!input || stack.isEmpty()) return false;
                     if (station != null) return super.mayPlace(stack);
-                    if (!blender) return MaterialPurity.get(stack)<effectiveSetting();
-                    var other = handler.getStackInSlot(1-lane);
-                    return other.isEmpty() || (ItemStack.isSameItem(stack,other)
-                        && MaterialPurity.get(stack)!=MaterialPurity.get(other));
+                    if (!blender) return MaterialPurity.supports(stack) && MaterialPurity.get(stack)<effectiveSetting();
+                    return lane == 0 ? BlendComposition.compatible(stack, handler.getStackInSlot(1))
+                        : BlendComposition.compatible(handler.getStackInSlot(0), stack);
                 }
                 @Override public void setChanged() {
                     super.setChanged();

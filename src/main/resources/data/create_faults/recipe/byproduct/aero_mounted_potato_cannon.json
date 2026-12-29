@@ -1,0 +1,42 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "aeronautics"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "aeronautics:mounted_potato_cannon"
+    }
+  ],
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": true,
+  "category": "misc",
+  "key": {
+    "C": {
+      "item": "create:cogwheel"
+    },
+    "K": {
+      "item": "minecraft:dried_kelp_block"
+    },
+    "P": {
+      "item": "create:fluid_pipe"
+    },
+    "R": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:redstone"
+    },
+    "S": {
+      "tag": "c:plates/copper"
+    }
+  },
+  "pattern": [
+    "SR  ",
+    "KCPP",
+    "SR  "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeronautics:mounted_potato_cannon"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "values": [
+    "create:mechanical_drill",
+    "create:mechanical_press",
+    "create:mechanical_saw",
+    "create:mechanical_plough",
+    {
+      "id": "offroad:rockcutting_wheel",
+      "required": false
+    }
+  ]
+}

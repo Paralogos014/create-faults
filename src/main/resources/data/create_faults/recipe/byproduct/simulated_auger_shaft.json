@@ -1,0 +1,31 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "simulated"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "simulated:auger_shaft"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "create:chute"
+    },
+    {
+      "item": "create:shaft"
+    },
+    {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    }
+  ],
+  "result": {
+    "count": 2,
+    "id": "simulated:auger_shaft"
+  }
+}

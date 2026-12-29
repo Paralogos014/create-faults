@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "minecraft:music_disc_11"
+    }
+  ],
+  "result": {
+    "id": "minecraft:skull_pottery_sherd",
+    "count": 2
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "AB"
+  ],
+  "key": {
+    "A": {
+      "item": "minecraft:scrape_pottery_sherd"
+    },
+    "B": {
+      "tag": "mixture_fixture:mixed_form"
+    }
+  },
+  "result": {
+    "id": "minecraft:shelter_pottery_sherd",
+    "count": 4
+  }
+}

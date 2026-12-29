@@ -1,0 +1,15 @@
+{
+  "values": [
+    "create:clutch",
+    "create:gearshift",
+    "create:gantry_shaft",
+    {
+      "id": "aeronautics:adjustable_burner",
+      "required": false
+    },
+    {
+      "id": "aeronautics:mounted_potato_cannon",
+      "required": false
+    }
+  ]
+}

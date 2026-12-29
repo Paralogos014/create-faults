@@ -6,6 +6,7 @@ import com.simibubi.create.content.contraptions.Contraption;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.bearing.MechanicalBearingBlockEntity;
 import dev.createfaults.precision.HarvestPurity;
+import dev.createfaults.api.Minerals;
 import dev.createfaults.precision.MaterialPurity;
 import dev.createfaults.precision.Precision;
 import net.minecraft.core.BlockPos;
@@ -40,6 +41,11 @@ public final class PurityGameTests {
     static ItemStack alloy(ItemStack stack, int precision, int purity) {
         CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putInt("CreateFaultsPrecision", precision));
         return MaterialPurity.set(stack, purity);
+    }
+
+    static ItemStack mixedAlloy(int precision, int purity) {
+        return MaterialPurity.set(alloy(AllBlocks.ANDESITE_ALLOY_BLOCK.asStack(), precision, purity), purity,
+            java.util.Map.of(Minerals.REDSTONE, 2, Minerals.COPPER, 3));
     }
 
     static void place(GameTestHelper h, BlockPos pos, ItemStack item) {
@@ -149,7 +155,7 @@ public final class PurityGameTests {
         var center = new BlockPos(3, 2, 3);
         place(h, center, assay(Items.OAK_LOG, 93));
         place(h, center.east(), assay(Items.OAK_LOG, 29));
-        place(h, center.west(), alloy(AllBlocks.ANDESITE_ALLOY_BLOCK.asStack(), 77, 95));
+        place(h, center.west(), mixedAlloy(77, 95));
         h.setBlock(center.above(), Blocks.SLIME_BLOCK);
         h.setBlock(center.east().above(), Blocks.SLIME_BLOCK);
         h.setBlock(center.west().above(), Blocks.SLIME_BLOCK);
@@ -173,17 +179,22 @@ public final class PurityGameTests {
                 "Bearing rotation swapped or renewed material grades");
             var alloy = dropAt(h, transform.apply(BlockPos.ZERO.west()));
             h.assertTrue(Precision.of(alloy) == 77 && MaterialPurity.get(alloy) == 95, "Bearing rotation changed alloy quality");
+            h.assertTrue(MaterialPurity.impurities(alloy).equals(MaterialPurity.impurities(mixedAlloy(77, 95))),
+                "Bearing rotation lost alloy companions");
             h.succeed();
         });
     }
 
     @GameTest(template = "empty", timeoutTicks = 30)
-    public static void reversibleAlloyPackingUsesWeakestAndCannotImproveIt(GameTestHelper h) {
+    public static void reversibleAlloyPackingRequiresOneBatchAndCannotImproveIt(GameTestHelper h) {
         var level = h.getLevel();
         var slots = new java.util.ArrayList<ItemStack>();
         slots.add(alloy(AllItems.ANDESITE_ALLOY.asStack(), 2, 43));
         for (int i = 1; i < 9; i++) slots.add(alloy(AllItems.ANDESITE_ALLOY.asStack(), 96, 88));
         var pos = new BlockPos(3, 2, 2);
+        h.assertTrue(level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 3, slots), level).isEmpty(),
+            "Mixed-precision alloy must not be compressed");
+        slots.replaceAll(stack -> alloy(AllItems.ANDESITE_ALLOY.asStack(), 2, 83));
         for (int round = 0; round < 3; round++) {
             var grid = CraftingInput.of(3, 3, slots);
             var pack = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level).orElseThrow().value();
@@ -215,6 +226,9 @@ public final class PurityGameTests {
         var slots = new java.util.ArrayList<ItemStack>();
         slots.add(assay(Items.IRON_INGOT, 100).copyWithCount(64));
         for (int i = 0; i < 8; i++) slots.add(assay(Items.IRON_INGOT, 46));
+        h.assertTrue(level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 3, slots), level).isEmpty(),
+            "Cross-batch compression would change the assays");
+        slots.replaceAll(stack -> assay(Items.IRON_INGOT, 52).copyWithCount(stack.getCount()));
         var grid = CraftingInput.of(3, 3, slots);
         var pack = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level).orElseThrow().value();
         var block = pack.assemble(grid, level.registryAccess());

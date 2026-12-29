@@ -1,0 +1,21 @@
+{
+  "values": [
+    {
+      "id": "aeronautics:propeller_bearing",
+      "required": false
+    },
+    {
+      "id": "simulated:auger_shaft",
+      "required": false
+    },
+    {
+      "id": "offroad:wheel_mount",
+      "required": false
+    },
+    {
+      "id": "simulated:red_portable_engine",
+      "required": false
+    },
+    "create_faults:blender"
+  ]
+}

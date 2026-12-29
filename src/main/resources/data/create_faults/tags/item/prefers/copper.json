@@ -1,0 +1,12 @@
+{
+  "values": [
+    "create:steam_engine",
+    "create:hose_pulley",
+    "create:copper_valve_handle",
+    "create_faults:purifier",
+    {
+      "id": "aeronautics:steam_vent",
+      "required": false
+    }
+  ]
+}

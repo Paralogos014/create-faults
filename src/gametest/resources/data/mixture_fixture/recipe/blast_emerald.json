@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "ingredient": {"item": "minecraft:emerald"},
+  "result": {"id": "minecraft:flow_pottery_sherd", "count": 6},
+  "experience": 1.0,
+  "cookingtime": 13
+}

@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:smoking",
+  "category": "misc",
+  "ingredient": {"item": "minecraft:emerald"},
+  "result": {"id": "minecraft:friend_pottery_sherd", "count": 2},
+  "experience": 1.0,
+  "cookingtime": 17
+}

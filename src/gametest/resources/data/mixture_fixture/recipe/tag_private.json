@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["SP"],
+  "key": {
+    "S": {"item": "minecraft:armadillo_scute"},
+    "P": {"item": "minecraft:plenty_pottery_sherd"}
+  },
+  "result": {"id": "minecraft:friend_pottery_sherd", "count": 7}
+}

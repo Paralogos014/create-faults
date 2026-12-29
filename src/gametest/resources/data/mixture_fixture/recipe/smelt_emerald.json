@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": {"item": "minecraft:emerald"},
+  "result": {"id": "minecraft:heart_pottery_sherd", "count": 4},
+  "experience": 1.0,
+  "cookingtime": 24
+}

@@ -1,0 +1,11 @@
+{
+  "values": [
+    "create:rope_pulley",
+    "create:elevator_pulley",
+    "create:fluid_valve",
+    {
+      "id": "simulated:rope_winch",
+      "required": false
+    }
+  ]
+}

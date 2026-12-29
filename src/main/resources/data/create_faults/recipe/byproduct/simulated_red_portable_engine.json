@@ -1,0 +1,40 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "simulated"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "simulated:red_portable_engine"
+    },
+    {
+      "type": "neoforge:item_exists",
+      "item": "simulated:engine_assembly"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": {
+      "item": "minecraft:blast_furnace"
+    },
+    "E": {
+      "item": "simulated:engine_assembly"
+    },
+    "G": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:iron",
+      "form": "plate"
+    }
+  },
+  "pattern": [
+    "G",
+    "E",
+    "B"
+  ],
+  "result": {
+    "count": 1,
+    "id": "simulated:red_portable_engine"
+  }
+}

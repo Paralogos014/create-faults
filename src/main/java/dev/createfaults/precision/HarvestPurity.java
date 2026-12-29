@@ -1,13 +1,14 @@
 package dev.createfaults.precision;
 
 import dev.createfaults.CreateFaults;
+import dev.createfaults.api.Minerals;
+import dev.createfaults.core.VeinSamples;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
@@ -19,7 +20,6 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.attachment.AttachmentType;
-import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.level.PistonEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -28,7 +28,7 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.util.*;
 
-/** Natural batches are seed-derived. Only materials put back into the world need saved data. */
+/** Generated ores carry a sample. Placed and moved blocks carry a complete, immutable composition. */
 @EventBusSubscriber(modid = CreateFaults.ID)
 public final class HarvestPurity {
     private static final AttachmentType<CompoundTag> PLACED = AttachmentType.builder(() -> new CompoundTag())
@@ -39,6 +39,8 @@ public final class HarvestPurity {
         @SubscribeEvent
         public static void register(RegisterEvent event) {
             event.register(NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
+                ResourceLocation.fromNamespaceAndPath(CreateFaults.ID, "vein_samples"), () -> OreVeins.SAMPLES);
+            event.register(NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
                 ResourceLocation.fromNamespaceAndPath(CreateFaults.ID, "placed_materials"), () -> PLACED);
         }
     }
@@ -46,80 +48,118 @@ public final class HarvestPurity {
 
     // Player mining asks for loot after removal. Detach immediately so even a same-tick save
     // or Sable plot unload cannot persist a stale mark. Keep only that tick's loot context.
-    private record Removed(BlockState state, int purity) {}
+    private record Removed(BlockState state, Mark mark) {}
     private static final Map<ServerLevel, Map<BlockPos, Removed>> REMOVED = new IdentityHashMap<>();
-    private record Move(BlockPos target, BlockState state, int purity) {}
+    private record Move(BlockPos target, BlockState state, Mark mark) {}
     private static final Map<ServerLevel, Map<BlockPos, List<Move>>> MOVES = new IdentityHashMap<>();
-    private record BlockedDrop(ServerLevel level, BlockPos pos, BlockState state, int purity) {}
+    private record BlockedDrop(ServerLevel level, BlockPos pos, BlockState state, Mark mark) {}
     private static final ThreadLocal<BlockedDrop> BLOCKED_DROP = new ThreadLocal<>();
 
     private static String key(BlockPos pos) {
-        return Integer.toString((pos.getY() << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15));
+        return Integer.toString(OreVeins.key(pos));
     }
 
     private static boolean natural(BlockState state) {
-        return state.is(Tags.Blocks.ORES) || state.is(BlockTags.LOGS) || state.is(Blocks.ANDESITE)
-            || state.is(Blocks.ANCIENT_DEBRIS) || state.is(Blocks.RAW_IRON_BLOCK)
-            || state.is(Blocks.RAW_COPPER_BLOCK) || state.is(Blocks.RAW_GOLD_BLOCK);
+        return Minerals.isOre(state) || state.is(BlockTags.LOGS) || state.is(Blocks.ANDESITE);
     }
 
     private static LevelChunk loaded(ServerLevel level, BlockPos pos) {
         return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
     }
 
-    // Most marks need one byte. An alloy block also carries its weakest part's precision
-    // in the high byte (zero means absent), in the same entry across all movement paths.
+    // The original byte and short formats are preserved for unaccompanied materials.
     private static final int UNASSAYED = 101;
-    public static void writeMark(CompoundTag tag, String key, int mark) {
-        if (mark <= 100) tag.putByte(key, (byte) mark);
-        else tag.putShort(key, (short) mark);
+    public record Mark(int purity, int precision, Map<ResourceLocation, Integer> traces) {
+        public Mark { traces = Map.copyOf(traces); }
+        private Mark(Minerals.Assay assay) { this(assay.purity(), -1, assay.impurities()); }
+    }
+    private static final Mark INVALID = new Mark(0, -1, Map.of());
+
+    public static void writeMark(CompoundTag tag, String key, Mark mark) {
+        int packed = (mark.precision + 1) << 8 | mark.purity;
+        if (!mark.traces.isEmpty()) {
+            var record = new CompoundTag();
+            record.putShort("grade", (short) packed);
+            var traces = new CompoundTag();
+            mark.traces.forEach((id, share) -> traces.putByte(id.toString(), share.byteValue()));
+            record.put("traces", traces);
+            tag.put(key, record);
+        } else if (packed <= 100) tag.putByte(key, (byte) packed);
+        else tag.putShort(key, (short) packed);
     }
 
-    public static int readMark(CompoundTag tag, String key) {
-        if (tag.contains(key, Tag.TAG_BYTE)) return Mth.clamp(tag.getByte(key), 0, 100);
-        if (!tag.contains(key, Tag.TAG_SHORT)) return -1;
-        int mark = tag.getShort(key);
-        return mark > 0 && (mark & 255) <= UNASSAYED && (mark >> 8) <= 101 ? mark : 0;
+    public static Mark readMark(CompoundTag tag, String key) {
+        if (!tag.contains(key)) return null;
+        int packed;
+        CompoundTag traces = null;
+        if (tag.contains(key, Tag.TAG_BYTE)) packed = tag.getByte(key);
+        else if (tag.contains(key, Tag.TAG_SHORT)) packed = tag.getShort(key);
+        else {
+            var record = tag.getCompound(key);
+            if (!record.contains("grade", Tag.TAG_SHORT) || !record.contains("traces", Tag.TAG_COMPOUND)) return INVALID;
+            packed = record.getShort("grade");
+            traces = record.getCompound("traces");
+        }
+        int purity = packed & 255, precision = (packed >> 8) - 1;
+        if (packed < 0 || precision > 100 || purity > 100 && !(purity == UNASSAYED && precision >= 0 && traces == null))
+            return INVALID;
+        if (traces == null) return new Mark(purity, precision, Map.of());
+        int room = 100 - purity;
+        if (traces.size() == 0 || traces.size() > room) return INVALID;
+        var map = new HashMap<ResourceLocation, Integer>();
+        for (String name : traces.getAllKeys()) {
+            var id = ResourceLocation.tryParse(name);
+            int share = traces.getByte(name);
+            if (!traces.contains(name, Tag.TAG_BYTE) || id == null || !name.equals(id.toString()) || share <= 0 || share > room)
+                return INVALID;
+            room -= share;
+            map.put(id, share);
+        }
+        return new Mark(purity, precision, map);
     }
 
-    private static int grade(ServerLevel level, BlockPos pos, BlockState state) {
+    private static Mark grade(ServerLevel level, BlockPos pos, BlockState state, ResourceLocation material) {
         var override = BLOCKED_DROP.get();
         if (override != null && override.level == level && override.pos.equals(pos) && state.is(override.state.getBlock()))
-            return override.purity;
+            return override.mark;
         var chunk = loaded(level, pos);
         if (chunk != null && chunk.hasData(PLACED)) {
-            int mark = readMark(chunk.getData(PLACED), key(pos));
-            if (mark >= 0) return mark;
+            var mark = readMark(chunk.getData(PLACED), key(pos));
+            if (mark != null) return mark;
         }
         var pending = REMOVED.get(level);
         var removed = pending == null ? null : pending.get(pos);
         if (removed != null && state.is(removed.state.getBlock()) && chunk != null && !chunk.getBlockState(pos).is(state.getBlock()))
-            return removed.purity;
-        if (!natural(state)) return -1;
-        // Eight-block cells keep nearby vein/tree drops stackable. A different tool, Fortune
-        // level, loot preview or repeated call for the same position never rerolls the grade.
+            return removed.mark;
+        if (!natural(state)) return null;
+
+        // Noise veins, legacy chunks and non-feature deposits use stable 8x8x8 geological cells.
         long cell = BlockPos.asLong(pos.getX() >> 3, pos.getY() >> 3, pos.getZ() >> 3);
-        long salt = level.getSeed() ^ cell ^ ((long) level.dimension().location().hashCode() << 32);
-        salt = (salt ^ (salt >>> 30)) * 0xbf58476d1ce4e5b9L;
-        salt = (salt ^ (salt >>> 27)) * 0x94d049bb133111ebL;
-        return 40 + 10 * Math.floorMod(salt ^ (salt >>> 31), 5);
+        int dimension = level.dimension().location().hashCode();
+        if (Minerals.isOre(state)) {
+            int sample = OreVeins.sampleAt(chunk, pos);
+            if (sample < 0) sample = VeinSamples.sample(level.getSeed(), dimension, cell, material.hashCode());
+            return new Mark(Minerals.assay(material, sample));
+        }
+        long salt = level.getSeed() ^ cell ^ ((long) dimension << 32);
+        return new Mark(40 + 10 * Math.floorMod(VeinSamples.mix(salt), 5), -1, Map.of());
     }
 
-    public static int capture(ServerLevel level, BlockPos pos, BlockState state) {
-        if (MaterialPurity.family(state.getBlock().asItem()) == null) return -1;
-        return grade(level, pos, state);
+    public static Mark capture(ServerLevel level, BlockPos pos, BlockState state) {
+        var source = MaterialPurity.family(state.getBlock().asItem());
+        return source == null ? null : grade(level, pos, state, source);
     }
 
-    public static void restore(LevelChunk chunk, BlockPos pos, BlockState state, int purity) {
-        if (purity < 0 || !(chunk.getLevel() instanceof ServerLevel level)
+    public static void restore(LevelChunk chunk, BlockPos pos, BlockState state, Mark mark) {
+        if (mark == null || !(chunk.getLevel() instanceof ServerLevel level)
             || !chunk.getBlockState(pos).is(state.getBlock()) || MaterialPurity.family(state.getBlock().asItem()) == null) return;
-        remember(level, chunk, pos, purity);
+        remember(level, chunk, pos, mark);
     }
 
     /** Obstructed Create disassembly drops the moving block without placing it. */
-    public static void displaced(ServerLevel level, BlockPos pos, BlockState state, int purity, Runnable drop) {
+    public static void displaced(ServerLevel level, BlockPos pos, BlockState state, Mark mark, Runnable drop) {
         var previous = BLOCKED_DROP.get();
-        BLOCKED_DROP.set(new BlockedDrop(level, pos, state, purity));
+        BLOCKED_DROP.set(new BlockedDrop(level, pos, state, mark));
         try { drop.run(); }
         finally {
             if (previous == null) BLOCKED_DROP.remove();
@@ -133,34 +173,31 @@ public final class HarvestPurity {
         if (source == null) return;
         var origin = params.getOptionalParameter(LootContextParams.ORIGIN);
         if (origin == null) return;
-        int mark = grade(params.getLevel(), BlockPos.containing(origin), state);
-        if (mark < 0) return;
-        int purity = mark & 255;
-        int precision = (mark >> 8) - 1;
+        var mark = grade(params.getLevel(), BlockPos.containing(origin), state, source);
+        if (mark == null) return;
+        if (mark.traces.containsKey(source)) mark = INVALID;
         for (ItemStack stack : drops) {
-            if (stack.isEmpty() || MaterialPurity.family(stack.getItem()) != source) continue;
-            if (purity != UNASSAYED && !MaterialPurity.has(stack)) MaterialPurity.set(stack, purity);
-            if (source == MaterialPurity.Family.ANDESITE_ALLOY && precision >= 0) AlloyPacking.write(stack, precision);
+            if (stack.isEmpty() || !source.equals(MaterialPurity.family(stack.getItem()))) continue;
+            if (mark.purity != UNASSAYED && !MaterialPurity.has(stack))
+                MaterialPurity.set(stack, mark.purity, mark.traces);
+            if (source.equals(Minerals.ANDESITE_ALLOY) && mark.precision >= 0) AlloyPacking.write(stack, mark.precision);
         }
     }
 
     public static void placed(ServerLevel level, BlockPos pos, BlockState state, ItemStack stack) {
         var material = MaterialPurity.family(state.getBlock().asItem());
-        if (material == null || material != MaterialPurity.family(stack.getItem())) return;
+        if (material == null || !material.equals(MaterialPurity.family(stack.getItem()))) return;
         // Even unassayed, player-placed logs and Silk Touch ores must not acquire a fresh grade.
-        int precision = material == MaterialPurity.Family.ANDESITE_ALLOY ? Precision.of(stack) : -1;
-        if (precision >= 0) {
-            int purity = MaterialPurity.has(stack) ? MaterialPurity.get(stack) : UNASSAYED;
-            remember(level, pos, ((precision + 1) << 8) | purity);
-        } else if (natural(state) || MaterialPurity.has(stack)) remember(level, pos, MaterialPurity.get(stack));
+        int precision = material.equals(Minerals.ANDESITE_ALLOY) ? Precision.of(stack) : -1;
+        if (precision < 0 && !natural(state) && !MaterialPurity.has(stack)) return;
+        int purity = precision >= 0 && !MaterialPurity.has(stack) ? UNASSAYED : MaterialPurity.get(stack);
+        remember(level, level.getChunkAt(pos), pos, new Mark(purity, precision, MaterialPurity.impurities(stack)));
     }
 
-    private static void remember(ServerLevel level, BlockPos pos, int purity) {
-        remember(level, level.getChunkAt(pos), pos, purity);
-    }
-
-    private static void remember(ServerLevel level, LevelChunk chunk, BlockPos pos, int purity) {
-        writeMark(chunk.getData(PLACED), key(pos), purity);
+    private static void remember(ServerLevel level, LevelChunk chunk, BlockPos pos, Mark mark) {
+        var samples = chunk.getExistingDataOrNull(OreVeins.SAMPLES);
+        if (samples != null) samples.remove(OreVeins.key(pos));
+        writeMark(chunk.getData(PLACED), key(pos), mark);
         chunk.setUnsaved(true);
         var pending = REMOVED.get(level);
         if (pending != null) pending.remove(pos);
@@ -171,19 +208,24 @@ public final class HarvestPurity {
         var source = MaterialPurity.family(old.getBlock().asItem());
         if (source == null && !old.is(Blocks.MOVING_PISTON)) return;
         var chunk = loaded(level, pos);
-        if (chunk == null || !chunk.hasData(PLACED)) return;
-        CompoundTag marks = chunk.getData(PLACED);
-        String key = key(pos);
-        int purity = readMark(marks, key);
-        if (purity < 0) return;
+        if (chunk == null) return;
         // Stripping a log in place retains its material, as does a piston finishing its move.
         var target = MaterialPurity.family(replacement.getBlock().asItem());
-        if (target != null && (source == target || old.is(Blocks.MOVING_PISTON))) return;
-        marks.remove(key);
-        if (marks.isEmpty()) chunk.removeData(PLACED);
-        else chunk.setUnsaved(true);
-        if (source != null && (replacement.isAir() || !replacement.getFluidState().isEmpty()))
-            REMOVED.computeIfAbsent(level, ignored -> new HashMap<>()).put(pos.immutable(), new Removed(old, purity));
+        if (target != null && (target.equals(source) || old.is(Blocks.MOVING_PISTON))) return;
+        var marks = chunk.getExistingDataOrNull(PLACED);
+        var mark = marks == null ? null : readMark(marks, key(pos));
+        if (mark != null) {
+            marks.remove(key(pos));
+            if (marks.isEmpty()) chunk.removeData(PLACED);
+            else chunk.setUnsaved(true);
+        }
+        var samples = chunk.getExistingDataOrNull(OreVeins.SAMPLES);
+        int sample = samples == null ? -1 : samples.remove(OreVeins.key(pos));
+        if (sample >= 0) chunk.setUnsaved(true);
+        if (source == null || !(replacement.isAir() || !replacement.getFluidState().isEmpty())) return;
+        if (mark == null && sample >= 0 && Minerals.isOre(old)) mark = new Mark(Minerals.assay(source, sample));
+        if (mark != null)
+            REMOVED.computeIfAbsent(level, ignored -> new HashMap<>()).put(pos.immutable(), new Removed(old, mark));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -194,9 +236,8 @@ public final class HarvestPurity {
         var moves = new ArrayList<Move>();
         for (var pos : helper.getToPush()) {
             BlockState state = level.getBlockState(pos);
-            if (MaterialPurity.family(state.getBlock().asItem()) == null) continue;
-            int purity = grade(level, pos, state);
-            if (purity >= 0) moves.add(new Move(pos.relative(helper.getPushDirection()), state, purity));
+            var mark = capture(level, pos, state);
+            if (mark != null) moves.add(new Move(pos.relative(helper.getPushDirection()), state, mark));
         }
         if (!moves.isEmpty()) MOVES.computeIfAbsent(level, ignored -> new HashMap<>()).put(event.getPos().immutable(), moves);
     }
@@ -211,7 +252,7 @@ public final class HarvestPurity {
         for (Move move : moves) {
             if (level.getBlockEntity(move.target) instanceof PistonMovingBlockEntity piston
                 && !piston.isSourcePiston() && piston.getMovedState().is(move.state.getBlock()))
-                remember(level, move.target, move.purity);
+                remember(level, level.getChunkAt(move.target), move.target, move.mark);
         }
     }
 

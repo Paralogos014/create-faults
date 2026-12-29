@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "CCC",
+    " S "
+  ],
+  "key": {
+    "C": {
+      "type": "create_faults:byproduct",
+      "mineral": "minecraft:copper",
+      "form": "plate"
+    },
+    "S": {
+      "item": "create:andesite_alloy"
+    }
+  },
+  "result": {
+    "id": "create:copper_valve_handle",
+    "count": 1
+  }
+}
