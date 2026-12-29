@@ -3,6 +3,7 @@ package dev.createfaults.gametest;
 import dev.createfaults.CreateFaults;
 import dev.createfaults.api.Minerals;
 import dev.createfaults.integration.PlayerSaveBuffer;
+import dev.createfaults.integration.ProgressPreparation;
 import dev.createfaults.precision.MaterialPurity;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -68,8 +69,16 @@ public final class PlayerSaveGameTests {
             player.getInventory().clearContent();
             storage.load(player).orElseThrow();
             h.assertTrue(ItemStack.matches(before, player.getInventory().getItem(8)), "Wrong mixture in vanilla fallback");
+            var backup = path.resolveSibling(path.getFileName() + "_old");
+            byte[] orphan = Files.readAllBytes(backup);
+            player.getInventory().setItem(8, after.copy());
+            PlayerSaveBuffer.duringAutosave(() -> { storage.save(player); return null; });
+            h.assertTrue(Arrays.equals(orphan, Files.readAllBytes(backup)), "Lost lone backup during new publication");
+            player.getInventory().clearContent();
+            storage.load(player).orElseThrow();
+            h.assertTrue(ItemStack.matches(after, player.getInventory().getItem(8)), "Rebuilt primary not loadable");
         }
-        CreateFaults.LOGGER.info("FAULTS_PLAYER_ROTATION_PASSED generations=2 reload=true fallback=true orphanIgnored=true");
+        CreateFaults.LOGGER.info("FAULTS_PLAYER_ROTATION_PASSED generations=2 reload=true fallback=true orphanIgnored=true backupRetained=true");
         h.succeed();
     }
 
@@ -117,6 +126,8 @@ public final class PlayerSaveGameTests {
             byte[] empty = Files.readAllBytes(path);
             var first = Files.readAllBytes(counter);
             var goal = manager.get(net.minecraft.resources.ResourceLocation.withDefaultNamespace("story/obtain_armor"));
+            var preview = (ProgressPreparation)steps;
+            preview.faults$prepareProgress();
             h.assertTrue(steps.getOrStartProgress(goal).grantProgress("iron_helmet"), "Missing test criterion");
             stats.setValue(player, key, 2);
             save.run();
@@ -125,6 +136,7 @@ public final class PlayerSaveGameTests {
             h.assertTrue(!Arrays.equals(empty, complete) && !Arrays.equals(first, updated), "Missed player update");
             var old = java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L);
             Files.setLastModifiedTime(path, old);
+            preview.faults$prepareProgress();
             save.run();
             h.assertTrue(Files.getLastModifiedTime(path).equals(old), "Rewrote identical advancement progress");
             var damaged = complete.clone();
@@ -132,11 +144,13 @@ public final class PlayerSaveGameTests {
             Files.write(path, damaged);
             Files.setLastModifiedTime(path, old);
             Files.write(counter, new byte[updated.length]);
+            preview.faults$prepareProgress();
             save.run();
             h.assertTrue(Arrays.equals(complete, Files.readAllBytes(path)) && Arrays.equals(updated, Files.readAllBytes(counter)),
                 "Same-size damage not repaired");
             Files.delete(path);
             Files.delete(counter);
+            preview.faults$prepareProgress();
             save.run();
             h.assertTrue(Arrays.equals(complete, Files.readAllBytes(path)) && Arrays.equals(updated, Files.readAllBytes(counter)),
                 "Missing files not repaired");
@@ -144,6 +158,19 @@ public final class PlayerSaveGameTests {
             steps.save();
             h.assertTrue(Arrays.equals(complete, Files.readAllBytes(path)) && Arrays.equals(updated, Files.readAllBytes(counter)),
                 "Unexpected difference from vanilla JSON");
+            preview.faults$prepareProgress();
+            var progress = steps.getOrStartProgress(goal);
+            h.assertTrue(progress.revokeProgress("iron_helmet") && progress.grantProgress("iron_boots"),
+                "Expected two interchangeable criteria");
+            save.run();
+            byte[] swapped = Files.readAllBytes(path);
+            steps.save();
+            h.assertTrue(!Arrays.equals(swapped, complete) && Arrays.equals(swapped, Files.readAllBytes(path)),
+                "Used outdated preview after replacing one criterion with another");
+            preview.faults$prepareProgress();
+            h.assertTrue(progress.revokeProgress("iron_boots"), "Could not revoke criterion");
+            save.run();
+            h.assertTrue(Arrays.equals(empty, Files.readAllBytes(path)), "Revoked progress survived save");
         } finally {
             steps.stopListening();
         }

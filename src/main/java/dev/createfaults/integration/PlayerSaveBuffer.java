@@ -6,6 +6,8 @@ import java.io.OutputStream;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.LinkOption;
+import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
@@ -17,6 +19,12 @@ public final class PlayerSaveBuffer {
 
     public static boolean active() {
         return Boolean.TRUE.equals(AUTOMATIC.get());
+    }
+
+    public static boolean preparationsEnabled() {
+        return !Boolean.getBoolean("create_faults.vanillaPlayerSaves")
+            && !Boolean.getBoolean("create_faults.legacyPlayerBuffer")
+            && !Boolean.getBoolean("create_faults.serialPlayerSaves");
     }
 
     /** The serial 0.15.0 writer remains available for same-load comparisons. */
@@ -47,6 +55,25 @@ public final class PlayerSaveBuffer {
     /** A single exclusive create + sync write. No truncation, fall-through or path reuse on error. */
     public static void writeNewTemporary(Path path, Encoder encoder) throws IOException {
         write(path, encoder, true);
+    }
+
+    /** No primary to rotate. Even on repeated failure a lone .dat_old must remain in place. */
+    public static void publishFirst(Path temporary, Path current) throws IOException {
+        if (!current.resolveSibling(temporary.getFileName()).equals(temporary) || temporary.equals(current))
+            throw new IOException("Expected distinct files in the player directory");
+        for (int attempt = 1; ; attempt++) {
+            try {
+                Files.move(temporary, current);
+                break;
+            } catch (FileAlreadyExistsException collision) {
+                throw collision;
+            } catch (IOException failure) {
+                if (attempt >= 10 || !Files.isRegularFile(temporary, LinkOption.NOFOLLOW_LINKS)
+                    || !Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) throw failure;
+            }
+        }
+        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("New player file not found after publication");
     }
 
     private static void write(Path path, Encoder encoder, boolean create) throws IOException {

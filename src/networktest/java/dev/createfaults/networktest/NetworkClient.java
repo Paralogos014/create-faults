@@ -19,6 +19,7 @@ import dev.createfaults.precision.MixtureProcessing;
 import dev.createfaults.precision.WorkshopPages;
 import dev.createfaults.workstation.StationMenu;
 import dev.createfaults.workstation.StationScreen;
+import dev.createfaults.workstation.Workstations;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -27,14 +28,18 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import dev.createfaults.api.Minerals;
 import dev.createfaults.api.Mixtures;
+import java.util.HashSet;
 import java.util.List;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -367,6 +372,47 @@ public final class NetworkClient {
         return true;
     }
 
+    private static boolean workshopTips(Minecraft mc) {
+        var inventory = mc.player.getInventory();
+        var context = Item.TooltipContext.of(mc.level);
+        var samples = List.of(inventory.getItem(1), inventory.getItem(3), inventory.getItem(4), inventory.getItem(5),
+            inventory.getItem(33), inventory.getItem(34), new ItemStack(Workstations.PURIFIER_ITEM.get()));
+        int widest = 0;
+        String language = mc.getLanguageManager().getSelected();
+        for (var flag : List.of(TooltipFlag.Default.NORMAL, TooltipFlag.Default.ADVANCED)) {
+            var keys = new HashSet<String>();
+            for (var stack : samples) {
+                for (var line : stack.getTooltipLines(context, mc.player, flag)) {
+                    if (!(line.getContents() instanceof TranslatableContents t)
+                        || !t.getKey().startsWith("create_faults.")) continue;
+                    keys.add(t.getKey());
+                    int width = mc.font.width(line);
+                    if (width > 230 || line.getString().contains("create_faults.")) {
+                        CreateFaults.LOGGER.error("FAULTS_WORKSHOP_TIP_FAILED lang={} key={} width={} text={}",
+                            language, t.getKey(), width, line.getString());
+                        return false;
+                    }
+                    widest = Math.max(widest, width);
+                }
+            }
+            for (var key : List.of("pref.metal", "bag.capacity", "purity.value", "goggles.robustness")) {
+                if (!keys.contains("create_faults." + key)) {
+                    CreateFaults.LOGGER.error("FAULTS_WORKSHOP_TIP_MISSING lang={} key={}", language, key);
+                    return false;
+                }
+            }
+            for (var key : List.of("pref.bonus", "station.grade", "bag.ore", "bag.product")) {
+                if (keys.contains("create_faults." + key) != flag.isAdvanced()) {
+                    CreateFaults.LOGGER.error("FAULTS_WORKSHOP_TIP_MODE_FAILED lang={} key={} advanced={}",
+                        language, key, flag.isAdvanced());
+                    return false;
+                }
+            }
+        }
+        CreateFaults.LOGGER.info("FAULTS_WORKSHOP_TIPS_PASSED lang={} samples={} maxWidth={}", language, samples.size(), widest);
+        return true;
+    }
+
     private static boolean workshopAssets(Minecraft mc) {
         if(assetsVerified) return true;
         var tab=CreateFaults.WORKSHOP.get();
@@ -410,7 +456,7 @@ public final class NetworkClient {
                 return false;
             }
         }
-        if (!automaticRecipes(mc, coal)) return false;
+        if (!workshopTips(mc) || !automaticRecipes(mc, coal)) return false;
         CreateFaults.LOGGER.info("NETWORK_BAGS_CLIENT_PASSED player={} rejoin={} oreLots=4 metalLots=2 locks=2",
             mc.getUser().getName(), reconnected);
         CreateFaults.LOGGER.info("FAULTS_WORKSHOP_CLIENT_PASSED items={} pages={} precision=10 purity=100 iron=70 redstone=30 substitute=30 coal=50 fuel=400 smelt_coal=25 torches=1 brackets=2 iron_sheet=50 sheet_coal=50",

@@ -77,6 +77,31 @@ public final class PlayerRecovery {
         PlayerSaveBuffer.duringAutosave(() -> { storage.save(player); return null; });
     }
 
+    /** Verify publication with an orphaned backup and a non-file at the primary path, in an isolated fixture. */
+    private static void orphanedBackup(LevelStorageSource source, PlayerDataStorage seed, FakePlayer player)
+        throws IOException {
+        var committed = seed.getPlayerDir().toPath().resolve(ID + ".dat");
+        try (var isolated = source.createAccess("orphan")) {
+            var storage = new PlayerDataStorage(isolated, DataFixers.getDataFixer());
+            var dir = storage.getPlayerDir().toPath();
+            var backup = Files.copy(committed, dir.resolve(ID + ".dat_old"));
+            var primary = Files.createDirectory(dir.resolve(ID + ".dat"));
+            save(storage, player, 3);
+            check(events == 0 && Files.isDirectory(primary) && Files.mismatch(committed, backup) == -1,
+                "Publication changed the last good backup or fired a false success event");
+            Files.move(primary, dir.resolve("obstacle"));
+            player.getInventory().clearContent();
+            storage.load(player).orElseThrow();
+            verify(player, 2);
+            save(storage, player, 4);
+            check(events == 1 && Files.mismatch(committed, backup) == -1, "Lost backup after successful publication");
+            player.getInventory().clearContent();
+            storage.load(player).orElseThrow();
+            verify(player, 4);
+            CreateFaults.LOGGER.info("FAULTS_ORPHAN_PASSED failedEvents=0 successfulEvents=1 preserved=true");
+        }
+    }
+
     @SubscribeEvent public static void start(ServerStartedEvent event) throws Exception {
         if (!PHASE.startsWith("player_probe_")) return;
         check(event.getServer().isDedicatedServer() && event.getServer().getPlayerCount() == 0
@@ -107,6 +132,7 @@ public final class PlayerRecovery {
                     check(PHASE.equals("player_probe_error") && events == 0, "Failed save must not emit a success event");
                     storage.load(player).orElseThrow();
                     verify(player, 2);
+                    orphanedBackup(source, storage, player);
                 }
             }
             CreateFaults.LOGGER.info("FAULTS_PLAYER_RECOVERY_PASSED phase={} events={}", PHASE, events);

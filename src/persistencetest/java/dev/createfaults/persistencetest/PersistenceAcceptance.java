@@ -87,7 +87,7 @@ public final class PersistenceAcceptance {
 
     @SubscribeEvent public static void start(ServerStartedEvent event) {
         if (System.getProperty("faults.persistencePhase") == null || PHASE.startsWith("mineral_")
-            || PHASE.startsWith("player_probe_") || PHASE.equals("load_test")) return;
+            || PHASE.startsWith("player_probe_") || PHASE.startsWith("transfer_") || PHASE.equals("load_test")) return;
         level = event.getServer().overworld();
         try {
             if (seedPhase()) {

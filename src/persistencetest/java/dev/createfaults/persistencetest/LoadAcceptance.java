@@ -73,6 +73,7 @@ public final class LoadAcceptance {
     private static long tickLookups, tickCraftNanos, measuredLookups, measuredCraftNanos, warmLookups, warmCraftNanos;
     private static ServerLevel level;
     private static FactoryLoad factory;
+    private static AviationLoad aviation;
     private static int ticks, requested, completed, samples, frontierTicks;
     private static boolean done;
     private static boolean loggingOut;
@@ -87,6 +88,9 @@ public final class LoadAcceptance {
 
     @SubscribeEvent public static void start(ServerStartedEvent event) {
         if (!ENABLED) return;
+        SaveDetail.prepared = 0;
+        SaveDetail.maxPrep = SaveDetail.prepTotal = 0;
+        SaveDetail.startTracking();
         level = event.getServer().overworld();
         try {
             check(event.getServer().isDedicatedServer() && event.getServer().getPlayerCount() == 0, "Expected isolated server");
@@ -95,6 +99,8 @@ public final class LoadAcceptance {
                 && !Files.exists(Path.of("evidence/ticks.csv")), "Invalid load settings");
             health = new LoadHealth(TICKS);
             factory = new FactoryLoad(level, LINES, MIXTURES);
+            int devices = Integer.getInteger("faults.airDevices", 0);
+            if (devices != 0) aviation = new AviationLoad(level, devices);
             if (MIXTURES) for (int i = 0; i < USERS; i++) {
                 brackets.add(bracket(50));
                 brackets.add(bracket(10));
@@ -161,14 +167,18 @@ public final class LoadAcceptance {
     @SubscribeEvent public static void pre(ServerTickEvent.Pre event) {
         if (!ENABLED || done || level == null) return;
         try {
-            if (COMPARE_BUFFER && autoSaves < BUFFER_ORDER.length() && event.getServer().getTickCount() % 6000 == 0) {
+            // Select the writer before AutosaveMixin starts preparing progress, even in alternating runs.
+            boolean selectMode = event.getServer().getTickCount() % 6000 == 6000 - 129;
+            if (COMPARE_BUFFER && autoSaves < BUFFER_ORDER.length() && selectMode) {
                 System.setProperty("create_faults.legacyPlayerBuffer", Boolean.toString(BUFFER_ORDER.charAt(autoSaves) == 'B'));
             }
-            if (COMPARE_SAVES && autoSaves < SAVE_ORDER.length() && event.getServer().getTickCount() % 6000 == 0) {
+            if (COMPARE_SAVES && autoSaves < SAVE_ORDER.length() && selectMode) {
                 System.setProperty("create_faults.vanillaPlayerSaves", Boolean.toString(SAVE_ORDER.charAt(autoSaves) == 'A'));
             }
             if (online.size() < USERS) {
+                long joined = System.nanoTime();
                 for (int i = 0; i < 4 && online.size() < USERS; i++) online.add(new LoadPlayer(level, online.size(), LINES));
+                CreateFaults.LOGGER.info("FAULTS_JOIN_TIMING users={} ns={}", online.size(), System.nanoTime()-joined);
             }
             check(level.getServer().getPlayerCount() == online.size() && level.players().size() == online.size(), "Player count changed");
             if (measure != null) health.begin();
@@ -194,6 +204,7 @@ public final class LoadAcceptance {
         if (!ENABLED || done || level == null) return;
         try {
             if (online.size() < USERS) return;
+            if (aviation != null && phase > 0) aviation.afterTick();
             if (warm > 0) {
                 if (--warm == 0) {
                     // Sample post-to-post. Setup and inventory inspection stay outside the first busy tick.
@@ -234,6 +245,7 @@ public final class LoadAcceptance {
                 report.addProperty("players", USERS);
                 report.addProperty("playerMarkers", true);
                 report.addProperty("vanillaPlayerSaves", VANILLA_SAVES);
+                report.addProperty("serialPlayerSaves", Boolean.getBoolean("create_faults.serialPlayerSaves"));
                 if (COMPARE_SAVES) check(autoSaves == SAVE_ORDER.length(), "Missing autosave pairs");
                 if (COMPARE_BUFFER) {
                     check(autoSaves == BUFFER_ORDER.length(), "Missing buffer comparisons");
@@ -262,6 +274,7 @@ public final class LoadAcceptance {
                 report.add("phases", phases);
                 var total = factory.stats();
                 report.add("factory", counts(total));
+                if (aviation != null) report.add("aviation", aviation.finish(total.getInt("ticks")));
                 check(total.getInt("running") == LINES * 4 && total.getInt("producingLines") == LINES
                     && total.getInt("minPerLine") > 0 && total.getInt("distinctPacked") >= LINES * 2
                     && online.stream().allMatch(p -> p.chunks > 0), "Incomplete load " + total);
@@ -273,6 +286,12 @@ public final class LoadAcceptance {
                 Files.writeString(Path.of("evidence/mixtures.json"), gson.toJson(decisions));
                 Files.writeString(Path.of("evidence/ticks.csv"), csv);
                 health.finish();
+                check(SaveDetail.stagedTick==0, "Unfinished player journal");
+                report.addProperty("journalProbes", SaveDetail.journals.size());
+                report.addProperty("journalAlive", SaveDetail.journalAlive());
+                report.addProperty("journalOldAlive", SaveDetail.journalOldAlive);
+                report.addProperty("progressProbes", SaveDetail.probes());
+                report.addProperty("progressAlive", SaveDetail.alive(SaveDetail.probes()));
                 loggingOut = true;
                 for (var player : online) player.closePlayer();
                 check(savedPlayers.size() == USERS, "Logout saves incomplete");
@@ -290,6 +309,7 @@ public final class LoadAcceptance {
             measure = null;
             if (phase == 1) {
                 factory.setup();
+                if (aviation != null) aviation.setup();
                 warm = 200;
             } else warm = 40;
         } catch (Throwable error) { fail(error); }
@@ -304,7 +324,7 @@ public final class LoadAcceptance {
         boolean optimized = !loggingOut && USERS >= 2 && server.getPlayerCount() == USERS
             && server.getTickCount() % 6000 == 0 && !Boolean.getBoolean("create_faults.vanillaPlayerSaves");
         check(dev.createfaults.integration.PlayerSaveBuffer.active() == optimized, "Unexpected save scope");
-        check(bufferedWrites == (optimized ? savedPlayers.size() + 1 : 0),
+        check(bufferedWrites == (optimized || SaveDetail.stagedTick != 0 ? savedPlayers.size() + 1 : 0),
             "Expected exactly one completed player file per optimized event");
         check(server.isSameThread() && server.getPlayerList().getPlayer(player.getUUID()) == player
             && savedPlayers.add(player.getUUID()), "Unexpected or duplicate player save");
@@ -313,7 +333,10 @@ public final class LoadAcceptance {
     @SubscribeEvent public static void saving(net.neoforged.neoforge.event.level.LevelEvent.Save event) {
         if (ENABLED && !done && health != null && event.getLevel() == level) {
             int tick = level.getServer().getTickCount();
-            check(savedPlayers.size() == USERS, "Player saves still pending at level save");
+            boolean staged = SaveDetail.stagedTick==tick;
+            if (USERS >= 2 && dev.createfaults.integration.PlayerCheckpoints.enabled())
+                check(staged, "Checkpoint fallback in fixed load");
+            check(savedPlayers.size() == (staged ? 0 : USERS), "Unexpected player events at level save");
             health.saved(tick);
             boolean vanilla = Boolean.getBoolean("create_faults.vanillaPlayerSaves");
             check(tick == (autoSaves + 1) * 6000, "Unexpected autosave interval");
@@ -322,9 +345,9 @@ public final class LoadAcceptance {
             if (COMPARE_BUFFER) check((BUFFER_ORDER.charAt(autoSaves) == 'B') == legacy, "Wrong buffer mode");
             check(exclusiveWrites == (legacy || vanilla ? 0 : bufferedWrites), "Unexpected temporary file opens");
             CreateFaults.LOGGER.info("FAULTS_WRITER tick={} path={} exclusive={}",
-                tick, vanilla ? "A" : legacy ? "B" : "N", exclusiveWrites);
-            CreateFaults.LOGGER.info("FAULTS_LOAD_AUTOSAVED tick={} users={} events={} mode={} buffered={}",
-                tick, USERS, savedPlayers.size(), vanilla ? "A" : "B", bufferedWrites);
+                tick, staged ? "J" : vanilla ? "A" : legacy ? "B" : "N", exclusiveWrites);
+            CreateFaults.LOGGER.info("FAULTS_LOAD_AUTOSAVED tick={} users={} events={} mode={} buffered={}{}",
+                tick, USERS, savedPlayers.size(), vanilla ? "A" : "B", bufferedWrites, staged ? " staged=true" : "");
             autoSaves++;
             if (COMPARE_SAVES) System.clearProperty("create_faults.vanillaPlayerSaves");
             if (COMPARE_BUFFER) System.clearProperty("create_faults.legacyPlayerBuffer");
@@ -336,6 +359,21 @@ public final class LoadAcceptance {
 
     public static int bufferedWrites;
     public static int exclusiveWrites;
+
+    public static void published(int tick, boolean last) {
+        long cost = System.nanoTime() - SaveDetail.batchStart;
+        SaveDetail.batchMax = Math.max(SaveDetail.batchMax, cost);
+        SaveDetail.batchTotal += cost;
+        check(++SaveDetail.batches == tick - SaveDetail.stagedTick, "Missed publication tick");
+        if (!last) return;
+        check(savedPlayers.size() == USERS && bufferedWrites == USERS && exclusiveWrites == USERS,
+            "Duplicate or missing file or player event");
+        CreateFaults.LOGGER.info("FAULTS_SAVE_PUBLISHED tick={} users={} events={} endTick={} exclusive={} batches={} maxBatchNanos={} totalNanos={}",
+            SaveDetail.stagedTick, USERS, savedPlayers.size(), tick, exclusiveWrites, SaveDetail.batches,
+            SaveDetail.batchMax, SaveDetail.batchTotal);
+        savedPlayers.clear();
+        bufferedWrites = exclusiveWrites = SaveDetail.stagedTick = 0;
+    }
 
     private static JsonObject counts(CompoundTag tag) {
         var row = new JsonObject();

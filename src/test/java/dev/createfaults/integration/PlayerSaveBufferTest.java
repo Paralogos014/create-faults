@@ -17,6 +17,26 @@ import java.util.zip.GZIPOutputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlayerSaveBufferTest {
+    @Test void firstPublicationNeverRotatesAnOrphanedBackup(@TempDir Path dir) throws IOException {
+        var backup = Files.writeString(dir.resolve("p.dat_old"), "last good");
+        var current = dir.resolve("p.dat");
+        var tmp = dir.resolve("p-new.dat");
+        assertThrows(IOException.class, () -> PlayerSaveBuffer.publishFirst(tmp, current));
+        assertFalse(Files.exists(current));
+        assertEquals("last good", Files.readString(backup));
+        Files.writeString(tmp, "replacement");
+        PlayerSaveBuffer.publishFirst(tmp, current);
+        assertEquals("replacement", Files.readString(current));
+        assertFalse(Files.exists(tmp));
+        Files.writeString(tmp, "collision");
+        assertThrows(IOException.class, () -> PlayerSaveBuffer.publishFirst(tmp, current));
+        assertThrows(IOException.class, () -> PlayerSaveBuffer.publishFirst(tmp, tmp));
+        assertThrows(IOException.class, () -> PlayerSaveBuffer.publishFirst(tmp, dir.resolve("other/p.dat")));
+        assertEquals("collision", Files.readString(tmp));
+        assertEquals("replacement", Files.readString(current));
+        assertEquals("last good", Files.readString(backup));
+    }
+
     private static final class Writes extends ByteArrayOutputStream {
         int calls;
         boolean closed;
@@ -127,6 +147,29 @@ class PlayerSaveBufferTest {
         Path target = dir.resolve("absent/player.dat");
         assertThrows(IOException.class, () -> PlayerSaveBuffer.writeNewTemporary(target, out -> fail()));
         assertFalse(Files.exists(target.getParent()));
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void eachCompatibilityModeDisablesPreparation() {
+        var flags = java.util.List.of("create_faults.vanillaPlayerSaves", "create_faults.legacyPlayerBuffer",
+            "create_faults.serialPlayerSaves");
+        var original = new java.util.HashMap<String, String>();
+        flags.forEach(flag -> original.put(flag, System.clearProperty(flag)));
+        try {
+            assertTrue(PlayerSaveBuffer.preparationsEnabled());
+            for (String flag : flags) {
+                System.setProperty(flag, "true");
+                assertFalse(PlayerSaveBuffer.preparationsEnabled());
+                System.clearProperty(flag);
+                assertTrue(PlayerSaveBuffer.preparationsEnabled());
+            }
+        } finally {
+            original.forEach((k, v) -> {
+                if (v == null) System.clearProperty(k);
+                else System.setProperty(k, v);
+            });
+        }
     }
 
     @Test

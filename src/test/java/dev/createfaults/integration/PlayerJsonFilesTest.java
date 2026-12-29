@@ -14,6 +14,35 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PlayerJsonFilesTest {
+    @Test void singleOpenRepairsDeletesEditsAndTrailingData(@TempDir Path dir) throws IOException {
+        var file = dir.resolve("progress.json");
+        var expected = "{\"名字\":\"炉火\"}".getBytes(StandardCharsets.UTF_8);
+        assertTrue(PlayerJsonFiles.update(file, expected));
+        var stamp = java.nio.file.attribute.FileTime.fromMillis(1700000000000L);
+        Files.setLastModifiedTime(file, stamp);
+        assertFalse(PlayerJsonFiles.update(file, expected));
+        assertEquals(stamp, Files.getLastModifiedTime(file));
+        for (int len : new int[] {expected.length, expected.length + 1, expected.length - 1, 0}) {
+            Files.write(file, new byte[len]);
+            Files.setLastModifiedTime(file, stamp);
+            assertTrue(PlayerJsonFiles.update(file, expected));
+            assertArrayEquals(expected, Files.readAllBytes(file));
+        }
+        Files.delete(file);
+        assertTrue(PlayerJsonFiles.update(file, expected));
+        assertArrayEquals(expected, Files.readAllBytes(file));
+    }
+
+    @Test void unsupportedUpdatesDoNotTouchTheTarget(@TempDir Path dir) throws IOException {
+        var file = dir.resolve("stats.json");
+        assertThrows(IOException.class, () -> PlayerJsonFiles.update(file, new byte[0]));
+        assertFalse(Files.exists(file));
+        var bytes = new byte[65536];
+        assertTrue(PlayerJsonFiles.update(file, bytes));
+        assertThrows(IOException.class, () -> PlayerJsonFiles.update(file, new byte[65537]));
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+    }
+
     @Test void capHugeSingleCriteriaBeforeAnyFileIsOpened() {
         var out = new PlayerJsonFiles.Preview();
         out.write("a".repeat(65536));

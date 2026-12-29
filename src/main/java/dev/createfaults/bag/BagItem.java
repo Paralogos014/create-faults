@@ -50,7 +50,7 @@ public final class BagItem extends Item {
         lines.add(ui("capacity", Bags.total(stack), capacity, Bags.batchCount(stack), limit).copy()
             .withStyle(ChatFormatting.GOLD));
         lines.add(ui(Bags.automatic(stack) ? "on" : "off").copy().withStyle(ChatFormatting.AQUA));
-        lines.add(ui(Bags.isProduct(stack) ? "product" : "ore").copy().withStyle(ChatFormatting.GRAY));
+        if (flag.isAdvanced()) lines.add(ui(Bags.isProduct(stack) ? "product" : "ore").copy().withStyle(ChatFormatting.GRAY));
         lines.add(ui("open").copy().withStyle(ChatFormatting.GRAY));
         lines.add(ui("chest").copy().withStyle(ChatFormatting.GRAY));
     }

@@ -6,6 +6,8 @@ import dev.createfaults.integration.PlayerJsonFiles;
 import dev.createfaults.integration.PlayerSaveBuffer;
 import net.minecraft.stats.ServerStatsCounter;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 import java.io.File;
@@ -14,7 +16,16 @@ import java.io.IOException;
 import java.nio.charset.Charset;
 
 @Mixin(ServerStatsCounter.class)
-public abstract class StatSaveMixin {
+public abstract class StatSaveMixin implements dev.createfaults.integration.StatisticsSnapshot {
+    @Shadow @Final private File file;
+    @Shadow protected abstract String toJson();
+
+    @Override public byte[] faults$statsBytes(java.nio.file.Path target) {
+        if (!file.toPath().equals(target)) return null;
+        String text = toJson();
+        return text.length() <= dev.createfaults.integration.PlayerJournal.MAX_JSON ? text.getBytes(Charset.defaultCharset()) : null;
+    }
+
     // The standard counter changes every tick. Avoid redundant parent creation checks, but
     // preserve the default charset and retry via Commons IO if the directory does not exist.
     @WrapOperation(method = "save", require = 0, at = @At(value = "INVOKE",

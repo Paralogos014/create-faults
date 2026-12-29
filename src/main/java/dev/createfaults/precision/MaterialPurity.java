@@ -180,24 +180,31 @@ public final class MaterialPurity {
             return;
         }
         if (!supports(stack)) return;
-        lines.add(Component.translatable("create_faults.purity.value", get(stack))
-            .withStyle(get(stack) == target(stack) ? ChatFormatting.GREEN : ChatFormatting.AQUA));
+        int purity = get(stack), goal = target(stack);
+        var grade = Component.translatable("create_faults.purity.value", purity)
+            .withStyle(purity == goal ? ChatFormatting.GREEN : ChatFormatting.AQUA);
+        if (purity != goal) grade.append(" · ").append(Component.translatable("create_faults.purity.target", goal)
+            .withStyle(ChatFormatting.GRAY));
+        lines.add(grade);
         var traces = impurities(stack);
+        int inert = 100 - purity;
+        for (var entry : traces.entrySet()) {
+            inert -= entry.getValue();
+            lines.add(Component.translatable("create_faults.assay.trace", Minerals.name(entry.getKey()), entry.getValue())
+                .withStyle(ChatFormatting.YELLOW));
+        }
+        if (inert > 0) lines.add(Component.translatable("create_faults.assay.inert", inert).withStyle(ChatFormatting.DARK_GRAY));
+        if (!traces.isEmpty()) StockEffects.of(stack).describe(lines);
         int burn = MixtureFuel.ticks(stack);
         if (burn > 0) lines.add(Component.translatable("create_faults.assay.burn", burn).withStyle(ChatFormatting.GOLD));
         if (burn > 0) dev.createfaults.furnace.FuelEffect.describe(stack, burn, lines);
         if (MixtureSmelting.canSmeltIron(stack))
             lines.add(Component.translatable("create_faults.assay.smelt").withStyle(ChatFormatting.DARK_AQUA));
-        if ((Minerals.isUnit(stack) || Minerals.form(stack) == Minerals.Form.PLATE) && get(stack) > 0
+        if ((Minerals.isUnit(stack) || Minerals.form(stack) == Minerals.Form.PLATE) && purity > 0
             && traces.values().stream().anyMatch(n -> n >= dev.createfaults.api.Mixtures.MIN_SHARE))
             lines.add(Component.translatable("create_faults.assay.crafting").withStyle(ChatFormatting.DARK_AQUA));
-        int inert = 100 - get(stack);
-        for (var entry : traces.entrySet()) {
-            var id = entry.getKey();
-            int points = entry.getValue();
-            inert -= points;
-            lines.add(Component.translatable("create_faults.assay.trace", Minerals.name(id), points)
-                .withStyle(ChatFormatting.YELLOW));
+        if (!event.getFlags().isAdvanced()) return;
+        for (var id : traces.keySet()) {
             if (ByproductIngredient.accepts(id, stack))
                 lines.add(Component.translatable(IRON.equals(id) ? "create_faults.assay.use_iron" : "create_faults.assay.use_redstone")
                     .withStyle(ChatFormatting.DARK_AQUA));
@@ -205,8 +212,5 @@ public final class MaterialPurity {
                 lines.add(Component.translatable("create_faults.assay.use_plate", Minerals.name(id))
                     .withStyle(ChatFormatting.DARK_AQUA));
         }
-        if (inert > 0) lines.add(Component.translatable("create_faults.assay.inert", inert).withStyle(ChatFormatting.DARK_GRAY));
-        if (!traces.isEmpty()) StockEffects.of(stack).describe(lines);
-        lines.add(Component.translatable("create_faults.purity.target", target(stack)).withStyle(ChatFormatting.GRAY));
     }
 }

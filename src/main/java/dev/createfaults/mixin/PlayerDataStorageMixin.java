@@ -13,11 +13,33 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.attribute.FileAttribute;
 import java.util.UUID;
 
 @Mixin(PlayerDataStorage.class)
 public abstract class PlayerDataStorageMixin {
+    @WrapOperation(method = "save", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/Util;safeReplaceFile(Ljava/nio/file/Path;Ljava/nio/file/Path;Ljava/nio/file/Path;)V"))
+    private void faults$commit(Path current, Path temporary, Path backup, Operation<Void> original,
+                               @Share("faults$new") LocalRef<Path> fresh) throws IOException {
+        if (!PlayerSaveBuffer.preparationsEnabled() || !temporary.equals(fresh.get())) {
+            original.call(current, temporary, backup);
+            return;
+        }
+        if (Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
+            PlayerSaveBuffer.publishFirst(temporary, current);
+            return;
+        }
+        // Vanilla rotation removes the old backup first. Never start it for an inaccessible or invalid primary.
+        if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Invalid player save target");
+        // Same vanilla retry and rollback sequence, but suppress the success event on failed rotation.
+        if (!net.minecraft.Util.safeReplaceOrMoveFile(current, temporary, backup, false))
+            throw new IOException("Could not rotate player save");
+    }
+
     // The two pinned calls are adjacent. The candidate is private to this invocation, including
     // reentrant saves. CREATE_NEW at the write site fails closed on any collision or existing link.
     @WrapOperation(method = "save", at = @At(value = "INVOKE",

@@ -3,6 +3,7 @@ package dev.createfaults.persistencetest.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.createfaults.CreateFaults;
+import dev.createfaults.persistencetest.SaveDetail;
 import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.stats.ServerStatsCounter;
@@ -28,7 +29,7 @@ public abstract class PlayerSaveProbeMixin {
 
     @Inject(method = "saveAll", at = @At("RETURN"))
     private void faults$end(CallbackInfo ci) {
-        if (faults$start == 0) return;
+        if (faults$start == 0 || SaveDetail.stagedTick != 0) return;
         long elapsed = System.nanoTime() - faults$start;
         faults$start = 0;
         var self = (PlayerList)(Object)this;
@@ -56,5 +57,6 @@ public abstract class PlayerSaveProbeMixin {
         long start = System.nanoTime();
         original.call(advancements);
         faults$advNanos += System.nanoTime() - start;
+        if (SaveDetail.start!=0 && ++SaveDetail.count == 1) SaveDetail.first=System.nanoTime()-SaveDetail.row;
     }
 }

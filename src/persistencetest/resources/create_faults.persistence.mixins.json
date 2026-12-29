@@ -3,6 +3,8 @@
   "minVersion": "0.8",
   "package": "dev.createfaults.persistencetest.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["RegionSaveProbeMixin", "SableSaveProbeMixin", "PlayerSaveProbeMixin", "BufferedWriteProbeMixin"],
+  "mixins": ["RegionSaveProbeMixin", "SableSaveProbeMixin", "PlayerSaveProbeMixin", "BufferedWriteProbeMixin",
+    "SaveDetailMixin", "SaveDetailMixin$MainFile", "SaveDetailMixin$Counters", "SaveDetailMixin$Progress",
+    "SaveDetailMixin$Prepared", "JournalProbeMixin"],
   "injectors": {"defaultRequire": 1}
 }

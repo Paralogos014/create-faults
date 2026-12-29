@@ -74,7 +74,7 @@ public final class MaterialStationBlock extends KineticBlock implements IBE<Mate
         super.appendHoverText(stack, context, lines, flag);
         var snapshot = MachineItems.snapshot(stack);
         int precision = snapshot.isEmpty() ? 80 : snapshot.getInt("version") == 1 ? 50 : snapshot.getInt("precision");
-        lines.add(Component.translatable("create_faults.station.grade").withStyle(ChatFormatting.GOLD));
+        if (flag.isAdvanced()) lines.add(Component.translatable("create_faults.station.grade").withStyle(ChatFormatting.GOLD));
         lines.add((blend ? Component.translatable("create_faults.station.blender")
             : Component.translatable("create_faults.station.purifier", MaterialStationEntity.step(precision)))
             .withStyle(ChatFormatting.AQUA));

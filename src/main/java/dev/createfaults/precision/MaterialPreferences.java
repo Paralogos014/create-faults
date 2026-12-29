@@ -49,10 +49,17 @@ public enum MaterialPreferences {
     }
 
     public static void describe(ItemStack machine, List<Component> lines) {
+        describe(machine, lines, false);
+    }
+
+    public static void describe(ItemStack machine, List<Component> lines, boolean advanced) {
         var rule = rule(machine);
-        if (rule != null) lines.add(Component.translatable(rule.steel != null ? "create_faults.pref.steel" : "create_faults.pref.metal",
-            rule.steel == null ? Minerals.name(rule.family) : rule.steel.label(), rule.life / 10, rule.robust / 10)
+        if (rule == null) return;
+        lines.add(Component.translatable(rule.steel != null ? "create_faults.pref.steel" : "create_faults.pref.metal",
+            rule.steel == null ? Minerals.name(rule.family) : rule.steel.label())
             .withStyle(ChatFormatting.DARK_AQUA));
+        if (advanced) lines.add(Component.translatable("create_faults.pref.bonus", rule.life / 10, rule.robust / 10)
+            .withStyle(ChatFormatting.GRAY));
     }
 
     public static StockEffects apply(ItemStack machine, List<ItemStack> inputs) {

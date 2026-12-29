@@ -92,7 +92,7 @@ public final class CreateFaults {
                 dev.createfaults.precision.MixtureIndex.get(event.getPlayerList().getServer().overworld());
         });
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.player.ItemTooltipEvent event) ->
-            dev.createfaults.integration.MachineItems.tooltip(event.getItemStack(),event.getToolTip()));
+            dev.createfaults.integration.MachineItems.tooltip(event.getItemStack(),event.getToolTip(), event.getFlags().isAdvanced()));
         // Run after protection handlers and respect already-cancelled interactions.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::interact);
         NeoForge.EVENT_BUS.addListener(this::afterTick);

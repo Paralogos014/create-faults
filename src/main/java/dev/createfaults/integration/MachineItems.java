@@ -206,7 +206,10 @@ public final class MachineItems {
         return ratio>=.5?0x63C174:ratio>.2?0xE2B64D:0xD97645;
     }
     public static void tooltip(ItemStack stack,List<Component> lines) {
-        dev.createfaults.precision.MaterialPreferences.describe(stack, lines);
+        tooltip(stack, lines, false);
+    }
+    public static void tooltip(ItemStack stack, List<Component> lines, boolean advanced) {
+        dev.createfaults.precision.MaterialPreferences.describe(stack, lines, advanced);
         var state=snapshot(stack);
         if(state.isEmpty()) {
             Precision.describe(lines,stack,Precision.of(stack));

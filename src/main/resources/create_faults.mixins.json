@@ -4,7 +4,7 @@
   "package": "dev.createfaults.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "AutosaveMixin", "PlayerDataStorageMixin", "AdvancementSaveMixin", "StatSaveMixin",
+    "AutosaveMixin", "PlayerListSaveMixin", "PlayerDataStorageMixin", "AdvancementSaveMixin", "StatSaveMixin",
     "BagPickupMixin", "FurnaceFireMixin",
     "MixtureRecipeManagerMixin", "MixtureRecipeCacheMixin", "StonecutterMixtureMixin",
     "OreFeatureMixin", "ScatteredOreFeatureMixin",
