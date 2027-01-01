@@ -124,12 +124,10 @@ Minecraft **1.21.1**、NeoForge **21.1.247**、Create **6.0.10-280**、Java **21
 - [航空学官方发布页](https://modrinth.com/mod/create-aeronautics)
 - [航空学源码及版本配置](https://github.com/Creators-of-Aeronautics/Simulated-Project/blob/main/gradle.properties)
 
-## 许可与署名
+## 反馈与贡献
 
-本项目的原创代码、数据、文档及自制美术以 [MIT](LICENSE) 发布。部分兼容配方沿用 Create 与航空学套件的配方布局，保留[原作者署名和许可](THIRD_PARTY_NOTICES.md)。上游美术资源、游戏截图中的第三方内容和各项目商标不在本项目的 MIT 授权范围内。仓库中的 Gradle Wrapper 适用 [Apache 2.0](LICENSES/Apache-2.0.txt)。
+发现 bug 可以[提个 Issue](https://github.com/Paralogos014/create-faults/issues)，附上版本号和复现步骤。也欢迎直接[发 PR](https://github.com/Paralogos014/create-faults/pulls)。
 
-再分发时请保留版权与许可声明。发布时请阅读[打包和署名说明](docs/RELEASING.md)。
+## 许可
 
-## 参与贡献
-
-Create: Faults contributors 是项目贡献者的统称。提交改动时，请确认有权按本项目的 MIT 许可提供这些内容，并注明第三方素材的来源和许可。项目保留实际贡献者的署名记录，无需向工作室转让著作权。
+[MIT](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)
