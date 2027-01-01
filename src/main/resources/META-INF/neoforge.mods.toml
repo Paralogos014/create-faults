@@ -6,7 +6,11 @@ license="MIT"
 modId="create_faults"
 version="${mod_version}"
 displayName="Create: Faults / 机械动力：故障学"
-description='''Material purity, manufacturing precision, wear, breakdowns and maintenance for Create machinery.'''
+authors="Create: Faults contributors"
+description='''Material purity, manufacturing precision, wear, breakdowns and maintenance for Create machinery.
+Contact / 联系邮箱: pn_industry@163.com
+
+Independent add-on. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.'''
 
 [[mixins]]
 config="create_faults.mixins.json"

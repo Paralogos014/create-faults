@@ -11,22 +11,4 @@ Minecraft、模组加载器、开发映射、其他模组及其资源均由各�
 - [Create](https://github.com/Creators-of-Create/Create) — Copyright (c) The Create Team / The Creators of Create
 - [Create: Aeronautics](https://github.com/Creators-of-Aeronautics/Simulated-Project) — Copyright (c) The Simulated Team / The Creators of Aeronautics
 
-以下 MIT 条款适用于上游按 MIT 发布的部分。各自保留权利的美术等资源不在此范围内。
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+[完整第三方声明](THIRD_PARTY_NOTICES.md)列出了改编的配方、上游版本和适用范围。仓库保留 [Create 原许可](LICENSES/Create.md)、[航空学套件原许可](LICENSES/Aeronautics.md)和 [Gradle Wrapper 的 Apache 2.0 许可](LICENSES/Apache-2.0.txt)。两份上游许可随模组和源码 JAR 一起分发，构建工具许可随工程源码分发。

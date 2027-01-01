@@ -132,16 +132,67 @@ tasks.named('test', Test) {
     classpath += sourceSets.main.compileClasspath
 }
 tasks.named('processResources', ProcessResources) {
+    filteringCharset = 'UTF-8'
     inputs.property 'mod_version', mod_version
     filesMatching('META-INF/neoforge.mods.toml') { expand mod_version: mod_version }
 }
-tasks.register('verifyReleaseJar') {
-    dependsOn tasks.named('jar')
-    inputs.file(tasks.named('jar').flatMap { it.archiveFile })
+// Both the compiled mod and its sources distribute the adapted recipe data.
+def modNotices = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/Create.md', 'LICENSES/Aeronautics.md']
+def releaseArchives = ['jar', 'sourcesJar'].collect { name ->
+    tasks.named(name, Jar) {
+        from(projectDir) { include modNotices }
+    }
+}
+
+// Gradle's default excludes skip Git housekeeping files. Stage only the two public rules.
+def stageRules = tasks.register('stageRules') {
+    def filesToCopy = ['.gitignore', '.gitattributes']
+    def target = layout.buildDirectory.dir('distribution-input')
+    filesToCopy.each { name ->
+        inputs.file(layout.projectDirectory.file(name))
+        outputs.file(target.map { it.file(name + '.txt') })
+    }
     doLast {
-        new java.util.zip.ZipFile(tasks.named('jar').get().archiveFile.get().asFile).withCloseable { archive ->
+        def dir = target.get().asFile
+        dir.mkdirs()
+        filesToCopy.each { name -> new File(dir, name + '.txt').bytes = file(name).bytes }
+    }
+}
+
+// Only the source distribution includes the Gradle Wrapper and its own license.
+tasks.register('sourceDistribution', Zip) {
+    archiveFileName = "create-faults-${mod_version}-project.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+    from(stageRules) { rename { it - '.txt' } }
+    from(projectDir) {
+        include modNotices
+        include 'LICENSES/Apache-2.0.txt', 'README.md', 'settings.gradle', 'build.gradle', 'gradle.properties'
+        include 'gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties'
+        include 'src/**/*.java', 'src/**/*.json', 'src/**/*.toml', 'src/**/*.nbt', 'src/**/*.mcmeta', 'src/**/*.png'
+        include 'THIRD_PARTY.md', 'scripts/WorkshopArt.java', 'docs/RELEASING.md'
+        filesMatching('gradlew') { permissions { unix('755') } }
+    }
+}
+tasks.register('verifyReleaseJar') {
+    dependsOn releaseArchives
+    inputs.files(modNotices)
+    inputs.files(releaseArchives.collect { it.flatMap { t -> t.archiveFile } })
+    doLast {
+        releaseArchives.each { task ->
+          new java.util.zip.ZipFile(task.get().archiveFile.get().asFile).withCloseable { archive ->
+            modNotices.each { name ->
+                def entry = archive.getEntry(name)
+                if (entry == null || !Arrays.equals(archive.getInputStream(entry).bytes, file(name).bytes))
+                    throw new GradleException("Missing or changed notice in ${archive.name}: ${name}")
+            }
+            def metadata = archive.getInputStream(archive.getEntry('META-INF/neoforge.mods.toml')).getText('UTF-8')
+            if (!metadata.readLines().contains('license="MIT"'))
+                throw new GradleException("Missing MIT license identifier in ${archive.name}")
             def leaked = archive.stream().filter { entry ->
-                entry.name.startsWith('dev/createfaults/gametest/') ||
+                entry.name.endsWith('.jar') ||
+                    (entry.name.endsWith('.class') && !entry.name.startsWith('dev/createfaults/')) ||
+                    (entry.name.startsWith('assets/') && !entry.directory && !entry.name.startsWith('assets/create_faults/')) ||
+                    entry.name.startsWith('dev/createfaults/gametest/') ||
                     entry.name.endsWith('GameTests.class') ||
                     entry.name.startsWith('dev/createfaults/smoke/') ||
                     entry.name.startsWith('dev/createfaults/networktest/') ||
@@ -153,7 +204,8 @@ tasks.register('verifyReleaseJar') {
                     entry.name == 'create_faults.control.mixins.json' ||
                     entry.name.startsWith('data/create_faults/structure/') || entry.name.startsWith('data/create_faults_network/') || entry.name.startsWith('data/create_faults_race/') || entry.name.startsWith('data/create_faults_crafting/')
             }.map { it.name }.toList()
-            if (!leaked.empty) throw new GradleException("Test content in release jar: ${leaked}")
+            if (!leaked.empty) throw new GradleException("Unexpected content in ${archive.name}: ${leaked}")
+          }
         }
     }
 }
@@ -184,9 +236,3 @@ tasks.register('runBalanceStudy', JavaExec) {
     args file('src/main/resources/data').absolutePath, layout.buildDirectory.dir('balance').get().asFile.absolutePath
 }
 tasks.named('wrapper', Wrapper) { gradleVersion = '9.2.1' }
-
-// Ship the license and third-party acknowledgements in both archives.
-tasks.withType(Jar).configureEach {
-    from(rootProject.file('LICENSE')) { into 'META-INF' }
-    from(rootProject.file('THIRD_PARTY.md')) { into 'META-INF' }
-}

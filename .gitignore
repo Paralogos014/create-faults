@@ -79,3 +79,7 @@ local.properties
 *.jks
 *.keystore
 *.pngRemix
+
+# Unrelated local projects
+/mod-roulette/
+/log-lock/
